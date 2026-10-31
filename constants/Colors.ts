@@ -1,19 +1,18 @@
-const tintColorLight = '#2f95dc';
-const tintColorDark = '#fff';
+import { Palette } from './Theme';
 
 export default {
   light: {
-    text: '#000',
-    background: '#fff',
-    tint: tintColorLight,
-    tabIconDefault: '#ccc',
-    tabIconSelected: tintColorLight,
+    text: Palette.light.textPrimary,
+    background: Palette.light.bgCanvas,
+    tint: Palette.primaryTeal,
+    tabIconDefault: Palette.light.textMuted,
+    tabIconSelected: Palette.primaryTeal,
   },
   dark: {
-    text: '#fff',
-    background: '#000',
-    tint: tintColorDark,
-    tabIconDefault: '#ccc',
-    tabIconSelected: tintColorDark,
+    text: Palette.dark.textPrimary,
+    background: Palette.dark.bgCanvas,
+    tint: Palette.primaryTeal,
+    tabIconDefault: Palette.dark.textMuted,
+    tabIconSelected: Palette.primaryTeal,
   },
 };

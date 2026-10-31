@@ -11,7 +11,15 @@ export default function Root({ children }: { children: ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+        {/* mobile-native: viewport-fit=cover unlocks the notch/Dynamic Island for safe areas, interactive-widget resizes layout on Android keyboard */}
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+        />
+        {/* mobile-native: theme-color per color scheme so mobile status bar matches the app surface */}
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFC" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07080D" />
+        <meta name="color-scheme" content="light dark" />
 
         {/*
           Disable body scrolling on web. This makes ScrollView components work closer to how they do on native.
@@ -29,11 +37,25 @@ export default function Root({ children }: { children: ReactNode }) {
 }
 
 const responsiveBackground = `
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
 body {
-  background-color: #fff;
+  background-color: #FAFAFC;
 }
 @media (prefers-color-scheme: dark) {
   body {
-    background-color: #000;
+    background-color: #07080D;
   }
+}
+input, textarea, select {
+  font-size: 16px;
+}
+button, a, [role="button"] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }`;
