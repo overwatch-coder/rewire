@@ -185,11 +185,13 @@ function GoalBentoTile({
   active,
   onPress,
   theme,
+  tileWidth,
 }: {
   item: (typeof GOALS)[number];
   active: boolean;
   onPress: () => void;
   theme: any;
+  tileWidth: number;
 }) {
   const scale = useSharedValue(1);
   const IconComp = item.Icon;
@@ -199,7 +201,7 @@ function GoalBentoTile({
   }));
 
   return (
-    <Animated.View style={[styles.bentoCellWrap, animStyle]}>
+    <Animated.View style={[{ width: tileWidth, flexShrink: 0 }, animStyle]}>
       <Pressable
         onPressIn={() => {
           scale.value = withSpring(0.96, { damping: 16, stiffness: 300 });
@@ -212,37 +214,42 @@ function GoalBentoTile({
           styles.bentoCard,
           {
             backgroundColor: active
-              ? Palette.primaryTealSoft
-              : theme.bgSurface,
-            borderColor: active ? Palette.primaryTeal : theme.borderSubtle,
+              ? 'rgba(124, 92, 252, 0.12)'
+              : theme.bgSurfaceSoft || '#F7F7FA',
+            borderColor: active
+              ? Palette.primaryPurple
+              : theme.borderMedium || '#DFDDE8',
           },
         ]}
       >
         <View style={styles.bentoTopRow}>
           <View
             style={[
-              styles.bentoIconWrap,
+              styles.tileTag,
               {
                 backgroundColor: active
-                  ? Palette.primaryTeal
+                  ? Palette.primaryPurple
                   : theme.bgSurfaceRaised,
               },
             ]}
           >
-            <IconComp
-              size={17}
-              color={active ? '#FFFFFF' : theme.textSecondary}
-              strokeWidth={2.2}
-            />
+            <Text
+              style={[
+                styles.tileTagText,
+                { color: active ? '#FFFFFF' : theme.textMuted },
+              ]}
+            >
+              {item.tag}
+            </Text>
           </View>
 
           <View
             style={[
               styles.bentoCheck,
               {
-                backgroundColor: active ? Palette.primaryTeal : 'transparent',
+                backgroundColor: active ? Palette.primaryPurple : 'transparent',
                 borderColor: active
-                  ? Palette.primaryTeal
+                  ? Palette.primaryPurple
                   : theme.borderStrong,
               },
             ]}
@@ -251,16 +258,31 @@ function GoalBentoTile({
           </View>
         </View>
 
-        <View style={styles.bentoCopy}>
-          <Text style={[styles.bentoTitle, { color: theme.textPrimary }]}>
-            {item.title}
-          </Text>
-          <Text
-            style={[styles.bentoDesc, { color: theme.textSecondary }]}
-            numberOfLines={2}
-          >
-            {item.desc}
-          </Text>
+        <View style={styles.tileBody}>
+          <IconComp
+            size={24}
+            color={active ? Palette.primaryPurple : theme.textSecondary}
+            strokeWidth={2.1}
+          />
+          <View style={styles.tileTextWrap}>
+            <Text
+              style={[
+                styles.bentoTitle,
+                {
+                  color: theme.textPrimary,
+                  fontWeight: active ? '700' : '600',
+                },
+              ]}
+            >
+              {item.title}
+            </Text>
+            <Text
+              style={[styles.bentoDesc, { color: theme.textSecondary }]}
+              numberOfLines={2}
+            >
+              {item.desc}
+            </Text>
+          </View>
         </View>
       </Pressable>
     </Animated.View>
@@ -273,7 +295,9 @@ export default function PersonalSetupScreen() {
   const parsedStep = params.initialStep ? parseInt(params.initialStep, 10) : 1;
   const initialStep = (parsedStep >= 1 && parsedStep <= 3 ? parsedStep : 1) as 1 | 2 | 3;
   const { theme } = useResolveTheme();
-  const { width } = useWindowDimensions();
+  const { width: rawWidth } = useWindowDimensions();
+  const width = rawWidth > 100 ? rawWidth : 393;
+  const tileWidth = Math.floor((width - 44 - 12) / 2);
   const pagerRef = useRef<Animated.ScrollView>(null);
 
   const [step, setStep] = useState<1 | 2 | 3>(initialStep);
@@ -424,10 +448,10 @@ export default function PersonalSetupScreen() {
 
   const momentumStatus =
     selectedGoals.length >= 4
-      ? 'Maximum Resolve'
+      ? 'Unbreakable Foundation'
       : selectedGoals.length >= 2
-        ? 'Strong Foundation'
-        : 'Focused Target';
+        ? 'Resilient Stance Armed'
+        : 'Building Momentum';
 
   const activeShields = TRIGGERS.filter((t) => selectedTriggers.includes(t.id));
 
@@ -490,10 +514,10 @@ export default function PersonalSetupScreen() {
           <View style={styles.section}>
             <View style={styles.headingGroup}>
               <Text style={[styles.title, { color: theme.textPrimary }]}>
-                What are you reclaiming?
+                Build Your Armor.
               </Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                Tap the outcomes driving your reset. Selecting 2+ targets builds stronger daily focus.
+                Tap each recovery anchor you want armed on your dashboard.
               </Text>
             </View>
 
@@ -506,6 +530,7 @@ export default function PersonalSetupScreen() {
                   active={selectedGoals.includes(g.id)}
                   onPress={() => toggleGoal(g.id)}
                   theme={theme}
+                  tileWidth={tileWidth}
                 />
               ))}
             </View>
@@ -523,10 +548,10 @@ export default function PersonalSetupScreen() {
               <View style={styles.momentumTopRow}>
                 <Text style={[styles.momentumCount, { color: theme.textPrimary }]}>
                   {selectedGoals.length}{' '}
-                  {selectedGoals.length === 1 ? 'Outcome' : 'Outcomes'} Armed
+                  {selectedGoals.length === 1 ? 'Anchor' : 'Anchors'} Locked
                 </Text>
                 <Text
-                  style={[styles.momentumLabel, { color: Palette.primaryTeal }]}
+                  style={[styles.momentumLabel, { color: Palette.primaryPurple }]}
                 >
                   {momentumStatus}
                 </Text>
@@ -540,7 +565,7 @@ export default function PersonalSetupScreen() {
                 <Animated.View
                   style={[
                     styles.momentumFill,
-                    { backgroundColor: Palette.primaryTeal },
+                    { backgroundColor: Palette.primaryPurple },
                     momentumBarStyle,
                   ]}
                 />
@@ -1067,29 +1092,44 @@ const styles = StyleSheet.create({
   bentoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    rowGap: 12,
   },
   bentoCellWrap: {
-    width: '48.4%',
+    // Width set dynamically via tileWidth
   },
   bentoCard: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: 1.5,
     padding: 14,
-    minHeight: 118,
+    minHeight: 132,
     justifyContent: 'space-between',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   bentoTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  bentoIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+  tileTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  tileTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  tileBody: {
+    gap: 8,
+  },
+  tileTextWrap: {
+    gap: 2,
   },
   bentoCheck: {
     width: 20,
@@ -1099,18 +1139,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bentoCopy: {
-    gap: 3,
-    marginTop: 10,
-  },
   bentoTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
+    fontSize: 14,
     letterSpacing: -0.2,
   },
   bentoDesc: {
     fontSize: 12,
-    lineHeight: 16.5,
+    lineHeight: 16,
   },
   momentumCard: {
     borderRadius: 14,

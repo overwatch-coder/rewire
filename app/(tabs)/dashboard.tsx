@@ -14,6 +14,8 @@ import {
   Moon,
   TrendingUp,
   Award,
+  Target,
+  CheckCircle2,
 } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
@@ -250,27 +252,59 @@ export default function DashboardScreen() {
             borderRadius={26}
             style={styles.heroGlassCard}
           >
-            {/* Top Horizon Badge */}
+            {/* Top Horizon Unified Bar */}
             <View style={styles.heroTopRow}>
               <View
                 style={[
-                  styles.horizonBadge,
-                  { backgroundColor: Palette.primaryTealSoft },
+                  styles.horizonUnifiedCapsule,
+                  {
+                    backgroundColor: theme.bgSurfaceSoft,
+                    borderColor: theme.borderSubtle,
+                  },
                 ]}
               >
-                <Award size={13} color={Palette.primaryPurple} strokeWidth={2.4} />
-                <Text
-                  style={[styles.horizonBadgeText, { color: Palette.primaryPurple }]}
-                >
-                  Target: {milestoneDays} Clean Days
-                </Text>
-              </View>
+                <View style={styles.horizonPillSection}>
+                  <Target size={13} color={Palette.primaryPurple} strokeWidth={2.4} />
+                  <Text style={[styles.horizonTargetText, { color: theme.textPrimary }]}>
+                    Target: {milestoneDays} Days
+                  </Text>
+                </View>
 
-              <Text style={[styles.horizonStatus, { color: theme.textMuted }]}>
-                {daysRemaining > 0
-                  ? `${daysRemaining}d to Milestone`
-                  : 'Milestone Achieved'}
-              </Text>
+                <View
+                  style={[
+                    styles.horizonDivider,
+                    { backgroundColor: theme.borderMedium },
+                  ]}
+                />
+
+                <View style={styles.horizonPillSection}>
+                  {daysRemaining <= 0 ? (
+                    <>
+                      <CheckCircle2 size={13} color={Palette.accentSuccess} strokeWidth={2.4} />
+                      <Text
+                        style={[
+                          styles.horizonStatusText,
+                          { color: Palette.accentSuccess, fontWeight: '700' },
+                        ]}
+                      >
+                        Milestone Achieved
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Clock size={13} color={theme.textSecondary} strokeWidth={2} />
+                      <Text
+                        style={[
+                          styles.horizonStatusText,
+                          { color: theme.textSecondary, fontWeight: '600' },
+                        ]}
+                      >
+                        {daysRemaining}d to Milestone
+                      </Text>
+                    </>
+                  )}
+                </View>
+              </View>
             </View>
 
             {/* Liquid Radial Progress Ring */}
@@ -694,25 +728,41 @@ const styles = StyleSheet.create({
   },
   heroTopRow: {
     width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  horizonUnifiedCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 99,
+    borderWidth: 1,
+    gap: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  horizonBadge: {
+  horizonPillSection: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 99,
   },
-  horizonBadgeText: {
+  horizonTargetText: {
     fontSize: 12,
     fontWeight: '700',
+    letterSpacing: -0.1,
   },
-  horizonStatus: {
+  horizonDivider: {
+    width: 1,
+    height: 12,
+    borderRadius: 1,
+  },
+  horizonStatusText: {
     fontSize: 12,
-    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   ringWrapper: {
     alignItems: 'center',

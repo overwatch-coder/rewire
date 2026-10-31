@@ -23,7 +23,51 @@ export function GlassCard({
   borderRadius = 20,
   showSheen = false,
 }: GlassCardProps) {
-  const { isDark } = useResolveTheme();
+  const { isDark, theme } = useResolveTheme();
+
+  const flattened = (StyleSheet.flatten(style) || {}) as ViewStyle;
+  const {
+    padding,
+    paddingTop,
+    paddingBottom,
+    paddingLeft,
+    paddingRight,
+    paddingHorizontal,
+    paddingVertical,
+    alignItems,
+    justifyContent,
+    gap,
+    rowGap,
+    columnGap,
+    backgroundColor: customBg,
+    ...outerStyle
+  } = flattened;
+
+  const contentLayout: ViewStyle = {
+    padding,
+    paddingTop,
+    paddingBottom,
+    paddingLeft,
+    paddingRight,
+    paddingHorizontal,
+    paddingVertical,
+    alignItems,
+    justifyContent,
+    gap,
+    rowGap,
+    columnGap,
+  };
+
+  // Base card surface: On Android, native BlurView without blurTarget does not blur
+  // and causes hardware layer punch-through (white rectangular bounding boxes on Animated.View).
+  // A solid/calibrated theme surface delivers 100% uniform rendering across both OSs.
+  const defaultBg = isDark
+    ? 'rgba(22, 22, 30, 0.88)'
+    : Platform.OS === 'android'
+    ? theme.bgSurface
+    : 'rgba(247, 247, 250, 0.92)';
+
+  const cardBg = customBg || defaultBg;
 
   return (
     <View
@@ -33,7 +77,7 @@ export function GlassCard({
           borderRadius,
           shadowOpacity: isDark ? 0.3 : 0.05,
         },
-        style,
+        outerStyle,
       ]}
     >
       <View
@@ -41,18 +85,18 @@ export function GlassCard({
           styles.clippingMask,
           {
             borderRadius,
-            backgroundColor: isDark
-              ? 'rgba(22, 22, 30, 0.85)'
-              : 'rgba(255, 255, 255, 0.88)',
+            backgroundColor: cardBg,
           },
         ]}
       >
-        {/* Native iOS Frosted BlurView */}
-        <BlurView
-          intensity={Platform.OS === 'ios' ? intensity : 25}
-          tint={isDark ? 'dark' : 'light'}
-          style={StyleSheet.absoluteFill}
-        />
+        {/* Native iOS Frosted BlurView (only rendered on iOS where visual effects are hardware-accelerated) */}
+        {Platform.OS === 'ios' && (
+          <BlurView
+            intensity={intensity}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
 
         {/* Ultra-subtle specular sheen (optional, non-gradient look) */}
         {showSheen && (
@@ -70,9 +114,9 @@ export function GlassCard({
         )}
 
         {/* Child Content */}
-        <View style={[styles.contentWrap, contentStyle]}>{children}</View>
+        <View style={[styles.contentWrap, contentLayout, contentStyle]}>{children}</View>
 
-        {/* Single Razor-Thin Hairline Bevel Rim (No thick ridiculous borders) */}
+        {/* Single Razor-Thin Hairline Bevel Rim */}
         <View
           pointerEvents="none"
           style={[
@@ -104,6 +148,7 @@ const styles = StyleSheet.create({
   clippingMask: {
     overflow: 'hidden',
     position: 'relative',
+    width: '100%',
   },
   sheenOverlay: {
     position: 'absolute',
