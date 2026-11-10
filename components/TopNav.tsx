@@ -10,7 +10,7 @@ import {
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { RewireMark } from '@/components/RewireMark';
 import { getActiveDisguiseInfo } from '@/components/DisguiseSelector';
-import VaultService, { VaultState } from '@/services/vault';
+import { VaultService, VaultState } from '@/services/vault';
 
 interface TopNavProps {
   title: string;
@@ -126,7 +126,7 @@ export function TopNav({
         )}
       </View>
 
-      {/* Right (inset from far right so Expo Go overlay never touches it) */}
+      {/* Right actions align to the same edge inset as the brand */}
       <View style={styles.rightRow}>
         {rightType === 'done' ? (
           <Pressable
@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingLeft: 20,
-    paddingRight: 68,
+    paddingRight: 20,
     paddingTop: 6,
     paddingBottom: 10,
   },

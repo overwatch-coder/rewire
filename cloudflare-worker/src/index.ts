@@ -11,6 +11,8 @@
 
 export interface Env {
   COMMUNITY_KV?: KVNamespace;
+  COMMUNITY_POST_LIMITER?: RateLimit;
+  COMMUNITY_REACTION_LIMITER?: RateLimit;
 }
 
 export interface PeerStory {
@@ -28,60 +30,45 @@ export interface PeerStory {
   createdAt: number;
 }
 
-const DEFAULT_STORIES: PeerStory[] = [
-  {
-    id: 'story-seed-1',
-    filterCategory: 'week1',
-    initials: 'AO',
-    handle: 'Anon_Oak77',
-    meta: '2h ago',
-    streakBadge: 'Day 7',
-    body: 'Week 1 complete. The hardest part was around 11 PM on Day 4 and Day 6 when my brain kept saying "just peek for 2 minutes". Leaving my phone charging in the kitchen overnight saved my streak.',
-    strengthCount: 38,
-    relateCount: 14,
-    createdAt: Date.now() - 7200000,
-  },
-  {
-    id: 'story-seed-2',
-    filterCategory: 'milestones',
-    initials: 'CS',
-    handle: 'CleanSlate_21',
-    meta: '4h ago',
-    streakBadge: 'Day 14',
-    body: '14 days clean today. My resting focus and sleep quality have completely turned around. Urges still show up after stressful work calls, but running the 4-7-8 breathing protocol makes them dissipate within 3 minutes.',
-    strengthCount: 52,
-    relateCount: 22,
-    createdAt: Date.now() - 14400000,
-  },
-  {
-    id: 'story-seed-3',
-    filterCategory: 'week1',
-    initials: 'NR',
-    handle: 'NightResolute',
-    meta: '6h ago',
-    streakBadge: 'Day 3',
-    body: 'Felt intense restlessness after dinner. Instead of opening social feeds in bed, I put my sneakers on and took a brisk 15-minute walk outside. Urge passed. Staying strong tonight.',
-    strengthCount: 29,
-    relateCount: 9,
-    createdAt: Date.now() - 21600000,
-  },
-  {
-    id: 'story-seed-4',
-    filterCategory: 'milestones',
-    initials: 'QF',
-    handle: 'QuietFocus',
-    meta: '1d ago',
-    streakBadge: 'Day 21',
-    body: 'Three weeks in. The morning brain fog is gone and focus at work is so much sharper. If you are struggling on Day 2 or 3, hold the line. It gets significantly easier after the first week.',
-    strengthCount: 88,
-    relateCount: 34,
-    createdAt: Date.now() - 86400000,
-  },
-];
+// In-memory fallback is intentionally empty and ephemeral when KV is unavailable.
+let inMemoryStories: PeerStory[] = [];
+const STORY_TTL_SECONDS = 604800;
+const MAX_BODY_BYTES = 4096;
 
-// In-memory fallback if KV namespace is not yet provisioned
-let inMemoryStories: PeerStory[] = [...DEFAULT_STORIES];
-let activePeerCount = 42;
+async function readJsonBody(request: Request): Promise<any> {
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (contentLength > MAX_BODY_BYTES) throw new Error('Request body too large');
+  if (!request.body) throw new Error('Missing request body');
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new Error('Request body too large');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const raw = new TextDecoder().decode(bytes);
+  return JSON.parse(raw);
+}
+
+async function allowWrite(request: Request, limiter: RateLimit | undefined): Promise<boolean> {
+  if (!limiter) return true;
+  // The platform evaluates this ephemeral key; the Worker does not persist it.
+  const clientKey = request.headers.get('cf-connecting-ip') || 'unknown-client';
+  const { success } = await limiter.limit({ key: clientKey });
+  return success;
+}
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -128,31 +115,58 @@ export default {
         }
       }
 
-      const filtered = stories.filter((s) => {
+      const cutoff = Date.now() - STORY_TTL_SECONDS * 1000;
+      const recentStories = stories.filter((story) =>
+        !story.id.startsWith('story-seed-') && Number.isFinite(story.createdAt) && story.createdAt >= cutoff
+      );
+      if (recentStories.length !== stories.length) {
+        stories = recentStories;
+        inMemoryStories = recentStories;
+        if (env.COMMUNITY_KV) {
+          if (recentStories.length) {
+            await env.COMMUNITY_KV.put('stories', JSON.stringify(recentStories), {
+              expirationTtl: STORY_TTL_SECONDS,
+            });
+          } else {
+            await env.COMMUNITY_KV.delete('stories');
+          }
+        }
+      }
+
+      const filtered = recentStories.filter((s) => {
         if (filter === 'all') return true;
         return s.filterCategory === filter;
       });
 
       return jsonResponse({
         stories: filtered,
-        activePeers: activePeerCount,
       });
     }
 
     // 3. POST /api/community/stories (Create anonymous check-in)
     if (url.pathname === '/api/community/stories' && request.method === 'POST') {
       try {
-        const body: any = await request.json();
-        const rawContent = (body.body || '').trim();
+        if (!(await allowWrite(request, env.COMMUNITY_POST_LIMITER))) {
+          return jsonResponse({ error: 'Posting limit reached. Try again shortly.' }, 429);
+        }
+        const body = await readJsonBody(request);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return jsonResponse({ error: 'Invalid post.' }, 400);
+        }
+        if (typeof body.body !== 'string') {
+          return jsonResponse({ error: 'Post text must be a string.' }, 400);
+        }
+        const rawContent = body.body.trim();
 
-        if (!rawContent || rawContent.length < 3) {
-          return jsonResponse({ error: 'Message too short.' }, 400);
+        if (rawContent.length < 3 || rawContent.length > 300) {
+          return jsonResponse({ error: 'Post must be between 3 and 300 characters.' }, 400);
         }
 
-        // Sanitize: Max 300 characters, strip any HTML tags
-        const cleanBody = rawContent.slice(0, 300).replace(/<[^>]*>/g, '');
-        const daysClean = parseInt(body.daysClean, 10) || 1;
-        const streakBadge = body.streakBadge || `Day ${daysClean}`;
+        const cleanBody = rawContent.replace(/<[^>]*>/g, '').trim();
+        if (cleanBody.length < 3) return jsonResponse({ error: 'Post text is empty after sanitizing.' }, 400);
+        const daysValue = Number(body.daysClean);
+        const daysClean = Number.isInteger(daysValue) ? Math.max(0, Math.min(daysValue, 10000)) : 0;
+        const streakBadge = `Day ${daysClean}`;
 
         // Generate anonymous random handle if not provided
         const ANONYMOUS_HANDLES = [
@@ -160,7 +174,6 @@ export default {
           'IronWill', 'CalmPresence', 'NightResolve', 'ClearHorizon',
         ];
         const randomHandle =
-          body.handle ||
           `${ANONYMOUS_HANDLES[Math.floor(Math.random() * ANONYMOUS_HANDLES.length)]}_${Math.floor(10 + Math.random() * 89)}`;
 
         const newStory: PeerStory = {
@@ -189,19 +202,26 @@ export default {
 
         if (env.COMMUNITY_KV) {
           await env.COMMUNITY_KV.put('stories', JSON.stringify(currentStories), {
-            expirationTtl: 604800, // 7 days automatic TTL
+            expirationTtl: STORY_TTL_SECONDS,
           });
         }
 
         return jsonResponse(newStory, 201);
-      } catch (err: any) {
-        return jsonResponse({ error: 'Invalid JSON request payload' }, 400);
+      } catch (err) {
+        const tooLarge = err instanceof Error && err.message === 'Request body too large';
+        return jsonResponse(
+          { error: tooLarge ? 'Request body exceeds the size limit.' : 'Invalid JSON request payload' },
+          tooLarge ? 413 : 400
+        );
       }
     }
 
     // 4. POST /api/community/stories/:id/strength (React with +1 Strength)
     const strengthMatch = url.pathname.match(/^\/api\/community\/stories\/([^/]+)\/strength$/);
     if (strengthMatch && request.method === 'POST') {
+      if (!(await allowWrite(request, env.COMMUNITY_REACTION_LIMITER))) {
+        return jsonResponse({ error: 'Reaction limit reached. Try again shortly.' }, 429);
+      }
       const storyId = strengthMatch[1];
       let currentStories = inMemoryStories;
       if (env.COMMUNITY_KV) {
@@ -215,7 +235,9 @@ export default {
         story.strengthCount += 1;
         inMemoryStories = currentStories;
         if (env.COMMUNITY_KV) {
-          await env.COMMUNITY_KV.put('stories', JSON.stringify(currentStories));
+          await env.COMMUNITY_KV.put('stories', JSON.stringify(currentStories), {
+            expirationTtl: STORY_TTL_SECONDS,
+          });
         }
         return jsonResponse({ success: true, strengthCount: story.strengthCount });
       }
@@ -225,6 +247,9 @@ export default {
     // 5. POST /api/community/stories/:id/relate (React with Relate)
     const relateMatch = url.pathname.match(/^\/api\/community\/stories\/([^/]+)\/relate$/);
     if (relateMatch && request.method === 'POST') {
+      if (!(await allowWrite(request, env.COMMUNITY_REACTION_LIMITER))) {
+        return jsonResponse({ error: 'Reaction limit reached. Try again shortly.' }, 429);
+      }
       const storyId = relateMatch[1];
       let currentStories = inMemoryStories;
       if (env.COMMUNITY_KV) {
@@ -238,7 +263,9 @@ export default {
         story.relateCount += 1;
         inMemoryStories = currentStories;
         if (env.COMMUNITY_KV) {
-          await env.COMMUNITY_KV.put('stories', JSON.stringify(currentStories));
+          await env.COMMUNITY_KV.put('stories', JSON.stringify(currentStories), {
+            expirationTtl: STORY_TTL_SECONDS,
+          });
         }
         return jsonResponse({ success: true, relateCount: story.relateCount });
       }
@@ -247,9 +274,7 @@ export default {
 
     // 6. GET /api/community/presence
     if (url.pathname === '/api/community/presence' && request.method === 'GET') {
-      // Natural jitter around ~43 active peers
-      const jittered = 40 + Math.floor(Math.sin(Date.now() / 60000) * 5) + 3;
-      return jsonResponse({ activePeers: jittered });
+      return jsonResponse({ activePeers: null, available: false });
     }
 
     return jsonResponse({ error: 'Not found' }, 404);

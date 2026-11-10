@@ -11,7 +11,7 @@ import Animated, {
 import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import VaultService from '@/services/vault';
+import { VaultService } from '@/services/vault';
 
 export type DockTab =
   | 'dashboard'

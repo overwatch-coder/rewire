@@ -26,7 +26,7 @@ import Animated, {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { OnboardingArtwork } from '@/components/RewireMark';
-import VaultService from '@/services/vault';
+import { VaultService } from '@/services/vault';
 
 const SLIDES = [
   {
@@ -35,11 +35,11 @@ const SLIDES = [
   },
   {
     title: 'Ride out cravings\nin real time',
-    body: 'Urges peak and fade within ten minutes.\nGuided 4-7-8 breathing resets your nervous system.',
+    body: 'An urge can change over time.\nGuided breathing gives you a moment to pause and choose what to do next.',
   },
   {
     title: 'Private vault locked\non your device',
-    body: 'Protected by Face ID, Fingerprint, or Pattern Lock.\nZero cloud tracking, 100% offline.',
+    body: 'Your reflections stay on this device. Community posts are shared publicly only when you choose to post them.',
   },
 ];
 

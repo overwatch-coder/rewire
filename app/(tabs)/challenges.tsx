@@ -11,15 +11,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Check,
   Award,
-  Lock,
   Plus,
   Sparkles,
   Moon,
   Zap,
   Smartphone,
-  ShieldCheck,
   Flame,
-  ArrowRight,
 } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
@@ -32,16 +29,16 @@ import Animated, {
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
-import VaultService, { HabitItem, VaultState } from '@/services/vault';
+import { VaultService, HabitItem, VaultState } from '@/services/vault';
 
 type FilterType = 'all' | 'daily' | 'detox';
 
 const MILESTONES_ROADMAP = [
   { days: 1, label: 'Day 1', note: 'Start' },
-  { days: 3, label: 'Day 3', note: 'Peak Urge' },
-  { days: 7, label: 'Day 7', note: 'Reset' },
-  { days: 14, label: 'Day 14', note: 'Rewire' },
-  { days: 30, label: 'Day 30', note: 'Command' },
+  { days: 3, label: 'Day 3', note: 'Check-in' },
+  { days: 7, label: 'Day 7', note: 'Reflect' },
+  { days: 14, label: 'Day 14', note: 'Review' },
+  { days: 30, label: 'Day 30', note: 'Next goal' },
 ];
 
 function getCategoryIcon(id: string, title: string) {
@@ -96,24 +93,24 @@ function ChallengeCard({
       entering={FadeInDown.duration(240)}
       exiting={FadeOutUp.duration(160)}
       layout={LinearTransition.springify().damping(18).stiffness(200)}
-      style={cardStyle}
     >
-      <Pressable
-        onPressIn={() => {
-          cardScale.value = withSpring(0.98, { damping: 18, stiffness: 300 });
-        }}
-        onPressOut={() => {
-          cardScale.value = withSpring(1, { damping: 16, stiffness: 260 });
-        }}
-        onPress={onToggle}
-        style={[
-          styles.challengeCard,
-          {
-            backgroundColor: theme.bgSurface,
-            borderColor: theme.borderSubtle,
-          },
-        ]}
-      >
+      <Animated.View style={cardStyle}>
+        <Pressable
+          onPressIn={() => {
+            cardScale.value = withSpring(0.98, { damping: 18, stiffness: 300 });
+          }}
+          onPressOut={() => {
+            cardScale.value = withSpring(1, { damping: 16, stiffness: 260 });
+          }}
+          onPress={onToggle}
+          style={[
+            styles.challengeCard,
+            {
+              backgroundColor: theme.bgSurface,
+              borderColor: theme.borderSubtle,
+            },
+          ]}
+        >
         <View style={styles.cardTopRow}>
           <View style={styles.cardIconAndTitle}>
             <View
@@ -243,7 +240,8 @@ function ChallengeCard({
             </Text>
           </View>
         </View>
-      </Pressable>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -296,7 +294,7 @@ export default function ChallengesScreen() {
       id: `custom-${Date.now()}`,
       category: filter === 'detox' ? 'detox' : 'daily',
       title: trimmed,
-      desc: 'Personal neuro-habit saved in local on-device vault',
+      desc: 'Personal routine saved in your on-device vault',
       progressDays: 1,
       targetDays: vaultState.milestoneDays || 7,
       doneToday: true,
@@ -348,7 +346,7 @@ export default function ChallengesScreen() {
                     Recovery Horizon
                   </Text>
                   <Text style={[styles.roadmapSub, { color: theme.textSecondary }]}>
-                    {daysClean} of {milestoneDays} days clean · Week 1 Reset
+                    {daysClean} days tracked · Goal: {milestoneDays} days
                   </Text>
                 </View>
               </View>

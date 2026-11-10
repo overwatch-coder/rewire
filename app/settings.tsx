@@ -27,7 +27,7 @@ import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { DisguiseSelector } from '@/components/DisguiseSelector';
-import VaultService, { LockMethod, VaultState } from '@/services/vault';
+import { VaultService, LockMethod, VaultState } from '@/services/vault';
 
 const PATTERN_ROWS = [
   [1, 2, 3],
@@ -95,9 +95,14 @@ export default function SettingsScreen() {
 
   const handleSelectLockMethod = async (method: LockMethod) => {
     await VaultService.triggerLightHaptic();
+    const primaryConfigured = method === 'pattern'
+      ? Boolean(vaultState?.patternConfigured)
+      : method === 'pin'
+        ? Boolean(vaultState?.passcodeConfigured)
+        : Boolean(vaultState?.biometricsEnabled);
     await VaultService.saveState({
       lockMethod: method,
-      lockConfigured: true,
+      lockConfigured: primaryConfigured && Boolean(vaultState?.passcodeConfigured),
     });
     if (method === 'pattern') {
       setEditorTab('pattern');
@@ -126,7 +131,7 @@ export default function SettingsScreen() {
       patternConfigured: true,
       lockConfigured: true,
     });
-    setLockSavedBanner(`Pattern saved (${draftPattern.join(' → ')})`);
+    setLockSavedBanner('Pattern saved');
   };
 
   const handleSaveNewPin = async () => {
@@ -135,13 +140,18 @@ export default function SettingsScreen() {
       setLockSavedBanner('Enter a 4-digit numeric passcode');
       return;
     }
+    if (/^(\d)\1{3}$/.test(cleanPin) || /^(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210)$/.test(cleanPin)) {
+      setLockSavedBanner('Choose a less predictable 4-digit passcode');
+      return;
+    }
     await VaultService.triggerSuccessHaptic();
     await VaultService.saveState({
       vaultPin: cleanPin,
       passcodeConfigured: true,
       lockConfigured: true,
     });
-    setLockSavedBanner(`Fallback passcode updated to ${cleanPin}`);
+    setDraftPin('');
+    setLockSavedBanner('Fallback passcode updated');
   };
 
   const handleSetMilestone = async (days: number) => {
@@ -945,9 +955,9 @@ export default function SettingsScreen() {
                   </Text>
                   <View style={styles.horizonRow}>
                     {[
-                      { d: 7, tag: 'The Reset' },
-                      { d: 14, tag: 'The Rewire' },
-                      { d: 30, tag: 'Full Command' },
+                      { d: 7, tag: 'First week' },
+                      { d: 14, tag: 'Two weeks' },
+                      { d: 30, tag: 'One month' },
                     ].map((h) => {
                       const active = milestoneDays === h.d;
                       return (

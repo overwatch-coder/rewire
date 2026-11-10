@@ -6,14 +6,9 @@ import { GlassCard } from '@/components/GlassCard';
 import {
   Check,
   Zap,
-  ShieldCheck,
   Clock,
   ArrowRight,
   Sparkles,
-  Heart,
-  Moon,
-  TrendingUp,
-  Award,
   Target,
   CheckCircle2,
 } from 'lucide-react-native';
@@ -31,7 +26,7 @@ import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { ConfirmationSheet } from '@/components/ConfirmationSheet';
-import VaultService, { HabitItem, VaultState } from '@/services/vault';
+import { VaultService, HabitItem, VaultState } from '@/services/vault';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -180,26 +175,23 @@ export default function DashboardScreen() {
     transform: [{ scale: pledgeScale.value }],
   }));
 
-  const startTs =
-    vaultState?.streakStartTimestamp ??
-    Date.now() - (7 * 86400 + 14 * 3600 + 32 * 60) * 1000;
+  const startTs = vaultState?.streakStartTimestamp ?? nowMs;
   const totalElapsedSeconds = Math.max(0, Math.floor((nowMs - startTs) / 1000));
-  const daysClean = Math.max(1, Math.floor(totalElapsedSeconds / 86400));
+  const daysClean = Math.floor(totalElapsedSeconds / 86400);
   const hours = Math.floor((totalElapsedSeconds % 86400) / 3600);
   const minutes = Math.floor((totalElapsedSeconds % 3600) / 60);
   const seconds = totalElapsedSeconds % 60;
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
   const tickerString = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const localToday = new Date();
+  const todayStr = `${localToday.getFullYear()}-${String(localToday.getMonth() + 1).padStart(2, '0')}-${String(localToday.getDate()).padStart(2, '0')}`;
   const pledged = vaultState?.lastPledgeDate === todayStr;
   const milestoneDays = vaultState?.milestoneDays ?? 7;
   const daysRemaining = Math.max(0, milestoneDays - daysClean);
 
-  const reclaimedHours = (daysClean * 3.1).toFixed(1);
-  const urgesPassed = vaultState?.urgesPassed ?? 14;
+  const urgesPassed = vaultState?.urgesPassed ?? 0;
   const slipCount = vaultState?.slipDays?.length ?? 0;
-  const cleanRate = Math.max(0, Math.round(((28 - slipCount) / 28) * 100));
   const habits = (vaultState?.habits ?? []).slice(0, 3);
 
   const handleTogglePledge = async () => {
@@ -376,7 +368,7 @@ export default function DashboardScreen() {
                   {daysClean}
                 </Text>
                 <Text style={[styles.dayUnit, { color: theme.textSecondary }]}>
-                  DAYS CLEAN
+                  DAYS TRACKED
                 </Text>
                 <Text style={[styles.ticker, { color: Palette.primaryPurple }]}>
                   {tickerString}
@@ -449,10 +441,10 @@ export default function DashboardScreen() {
           <GlassCard borderRadius={20} contentStyle={styles.metricsBand}>
             <View style={styles.metricCell}>
               <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
-                {reclaimedHours}h
+                {slipCount}
               </Text>
               <Text style={[styles.metricLabel, { color: theme.textMuted }]}>
-                Reclaimed
+                Slip logs
               </Text>
             </View>
 
@@ -485,7 +477,7 @@ export default function DashboardScreen() {
                 </View>
               </View>
               <Text style={[styles.metricLabel, { color: theme.textMuted }]}>
-                Urges Defeated
+                Urges logged as passed
               </Text>
             </View>
 
@@ -498,10 +490,10 @@ export default function DashboardScreen() {
 
             <View style={styles.metricCell}>
               <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
-                {cleanRate}%
+                {daysRemaining === 0 ? 'Reached' : `${daysRemaining}d`}
               </Text>
               <Text style={[styles.metricLabel, { color: theme.textMuted }]}>
-                Clean Rate
+                {daysRemaining === 0 ? 'Goal reached' : 'To selected goal'}
               </Text>
             </View>
           </GlassCard>
@@ -522,10 +514,10 @@ export default function DashboardScreen() {
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[styles.sosCardTitle, { color: theme.textPrimary }]}>
-                  Urge Surfer · 4-7-8 Breathing
+                  Guided breathing pause
                 </Text>
                 <Text style={[styles.sosCardSub, { color: theme.textSecondary }]}>
-                  Reset your nervous system before reacting. Urges fade in minutes.
+                  Take a short pause and choose what you want to do next.
                 </Text>
               </View>
             </View>
@@ -546,7 +538,7 @@ export default function DashboardScreen() {
                   { color: Palette.primaryPurple },
                 ]}
               >
-                Start Reset
+                    Start pause
               </Text>
               <ArrowRight size={13} color={Palette.primaryPurple} strokeWidth={2.4} />
             </Pressable>
@@ -642,10 +634,10 @@ export default function DashboardScreen() {
                 </View>
                 <View>
                   <Text style={[styles.commName, { color: theme.textPrimary }]}>
-                    CleanSlate_21
+                    Community check-ins
                   </Text>
                   <Text style={[styles.commMeta, { color: theme.textMuted }]}>
-                    Day 21 · Milestone passed
+                    Public posts from app users
                   </Text>
                 </View>
               </View>
@@ -662,7 +654,7 @@ export default function DashboardScreen() {
                     { color: Palette.accentSuccess },
                   ]}
                 >
-                  +88 Strength
+                  Shared feed
                 </Text>
               </View>
             </View>
@@ -671,8 +663,7 @@ export default function DashboardScreen() {
               numberOfLines={2}
               style={[styles.commBodyText, { color: theme.textSecondary }]}
             >
-              "Three weeks in. The morning brain fog is gone and sleep is deeper.
-              Leaving my phone outside the bedroom overnight was the game changer."
+              Community posts are public. Avoid names and other identifying details.
             </Text>
 
             <View style={styles.commBottomLinkRow}>
@@ -682,7 +673,7 @@ export default function DashboardScreen() {
                   { color: Palette.primaryPurple },
                 ]}
               >
-                Open anonymous peer vault
+                Open community feed
               </Text>
               <ArrowRight size={13} color={Palette.primaryPurple} strokeWidth={2.4} />
             </View>

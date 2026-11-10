@@ -14,11 +14,8 @@ import {
   Zap,
   Users,
   Send,
-  Sparkles,
   ShieldCheck,
-  Heart,
   Volume2,
-  Globe,
 } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
@@ -37,12 +34,12 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { BottomDock } from '@/components/BottomDock';
 import { GlassCard } from '@/components/GlassCard';
-import VaultService, { PeerStory, VaultState } from '@/services/vault';
-import CommunityApi from '@/services/communityApi';
+import { VaultService, VaultState } from '@/services/vault';
+import { CommunityApi } from '@/services/communityApi';
 
 type StoryFilter = 'all' | 'week1' | 'week2' | 'milestones';
 
-const FILTERS: Array<{ key: StoryFilter; label: string }> = [
+const FILTERS: { key: StoryFilter; label: string }[] = [
   { key: 'all', label: 'All Stories' },
   { key: 'week1', label: 'Day 1–7' },
   { key: 'week2', label: 'Day 14–30' },
@@ -110,9 +107,9 @@ export default function CommunityScreen() {
   const [selectedFilter, setSelectedFilter] = useState<StoryFilter>('all');
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [checkInText, setCheckInText] = useState('');
+  const [postError, setPostError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [isLiveRelay, setIsLiveRelay] = useState(false);
-  const [peerCount, setPeerCount] = useState(42);
 
   const joinScale = useSharedValue(1);
 
@@ -121,9 +118,6 @@ export default function CommunityScreen() {
     try {
       const res = await CommunityApi.getStories(selectedFilter);
       setIsLiveRelay(res.isLive);
-      if (res.activePeers) {
-        setPeerCount(res.activePeers);
-      }
     } catch {
       setIsLiveRelay(false);
     } finally {
@@ -157,10 +151,14 @@ export default function CommunityScreen() {
     if (!trimmed || !vaultState) return;
     await VaultService.triggerMediumHaptic();
     
-    // Broadcast check-in anonymously via Cloudflare edge relay (with local fallback)
-    await CommunityApi.postCheckIn(trimmed, daysClean, `Day ${daysClean}`);
-    setCheckInText('');
-    await fetchLiveFeed(false);
+    setPostError('');
+    try {
+      await CommunityApi.postCheckIn(trimmed, daysClean, `Day ${daysClean}`);
+      setCheckInText('');
+      await fetchLiveFeed(false);
+    } catch {
+      setPostError('Your check-in was not shared. Reconnect and try again.');
+    }
   };
 
   const toggleStrength = async (id: string) => {
@@ -234,7 +232,7 @@ export default function CommunityScreen() {
           <View style={styles.relayStatusRight}>
             <Users size={12} color={theme.textMuted} strokeWidth={2.2} />
             <Text style={[styles.relayPresenceText, { color: theme.textSecondary }]}>
-              {peerCount} peers online
+              {isLiveRelay ? 'Shared community feed' : 'Community feed offline'}
             </Text>
           </View>
         </Animated.View>
@@ -347,7 +345,7 @@ export default function CommunityScreen() {
             <View style={styles.composerHeaderRow}>
               <ShieldCheck size={14} color={Palette.primaryPurple} strokeWidth={2.2} />
               <Text style={[styles.composerHeaderTitle, { color: theme.textSecondary }]}>
-                Encourage peers · 100% anonymous & encrypted
+                Public community check-in · no account required
               </Text>
             </View>
 
@@ -380,6 +378,8 @@ export default function CommunityScreen() {
               />
             </Pressable>
           </View>
+          <Text style={[styles.composerHeaderTitle, { color: theme.textMuted }]}>Your post is visible to other app users. Do not include names or identifying details.</Text>
+          {!!postError && <Text accessibilityRole="alert" style={{ color: Palette.accentDanger, marginTop: 8 }}>{postError}</Text>}
         </GlassCard>
       </Animated.View>
 

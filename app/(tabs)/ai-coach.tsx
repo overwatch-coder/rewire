@@ -17,7 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
-import VaultService, { JournalMessage, VaultState } from '@/services/vault';
+import { VaultService, JournalMessage, VaultState } from '@/services/vault';
 
 const PROMPTS = [
   {
@@ -126,7 +126,7 @@ export default function ReflectGuideScreen() {
       <TopNav
         leftType="brand"
         title="Reflect"
-        subtitle="On-device private vault"
+        subtitle="On-device guided reflection"
         rightType="lock"
       />
 
@@ -262,6 +262,7 @@ export default function ReflectGuideScreen() {
           <View style={styles.inputRow}>
             <TextInput
               value={input}
+              maxLength={250}
               onChangeText={setInput}
               placeholder="Log a private reflection (stored on device)..."
               placeholderTextColor={theme.textMuted}

@@ -8,7 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, ShieldCheck, AlertCircle, RotateCcw } from 'lucide-react-native';
+import { Check, AlertCircle, RotateCcw } from 'lucide-react-native';
 import Animated, {
   FadeInDown,
   LinearTransition,
@@ -17,7 +17,7 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
 import { LiquidGraph } from '@/components/LiquidGraph';
-import VaultService, { SlipLogEntry, VaultState } from '@/services/vault';
+import { VaultService, SlipLogEntry, VaultState } from '@/services/vault';
 
 const STATES = [
   { id: 'Calm', label: 'Calm', emoji: '😌' },
@@ -34,19 +34,34 @@ const SLIP_TRIGGERS = [
   'Unstructured Time',
 ];
 
-// 5 rows of 7 cells (days 1..30 + 5 trailing null cells) so columns align 100% with M T W T F S S
-const CALENDAR_ROWS: Array<Array<number | null>> = [
-  [1, 2, 3, 4, 5, 6, 7],
-  [8, 9, 10, 11, 12, 13, 14],
-  [15, 16, 17, 18, 19, 20, 21],
-  [22, 23, 24, 25, 26, 27, 28],
-  [29, 30, null, null, null, null, null],
-];
+function makeDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function makeCalendarRows(date: Date): (number | null)[][] {
+  const firstDayOffset = (new Date(date.getFullYear(), date.getMonth(), 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const days: (number | null)[] = [
+    ...Array.from({ length: firstDayOffset }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+  ];
+  while (days.length % 7) days.push(null);
+  return Array.from({ length: days.length / 7 }, (_, index) => days.slice(index * 7, index * 7 + 7));
+}
 
 export default function LogCalendarScreen() {
   const { theme } = useResolveTheme();
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
-  const [selectedDay, setSelectedDay] = useState<number>(28);
+  const [selectedDay, setSelectedDay] = useState<number>(() => new Date().getDate());
+  const today = new Date();
+  const currentDay = today.getDate();
+  const monthLabel = today.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const todayDateKey = makeDateKey(today);
+  const selectedDateKey = makeDateKey(new Date(today.getFullYear(), today.getMonth(), selectedDay));
+  const calendarRows = makeCalendarRows(today);
 
   // Slip description composer state
   const [composerOpen, setComposerOpen] = useState(false);
@@ -62,33 +77,34 @@ export default function LogCalendarScreen() {
   const slipDays = vaultState?.slipDays ?? [];
   const slipLogs = vaultState?.slipLogs ?? [];
   const graceShields = vaultState?.graceShields ?? 2;
-  const moodByDay = vaultState?.moodByDay ?? { 28: 'Focused' };
+  const moodByDay = vaultState?.moodByDay ?? {};
 
-  // Calculate clean count
-  const cleanDaysCount = 28 - slipDays.filter((d) => d <= 28).length;
-  const consistencyPct = Math.max(0, Math.round((cleanDaysCount / 28) * 100));
+  const slipDatesThisMonth = slipDays.filter((entry): entry is string =>
+    typeof entry === 'string' && entry.startsWith(todayDateKey.slice(0, 7))
+  );
+  const daysWithoutSlipLog = Math.max(0, currentDay - slipDatesThisMonth.length);
 
-  // Today's check-in handler (Day 28 · Today)
+  // Store check-ins against the full local date so monthly dates do not collide.
   const handleSelectTodayMood = async (mood: string) => {
     await VaultService.triggerLightHaptic();
     await VaultService.saveState({
       selectedMood: mood,
-      moodByDay: { ...moodByDay, 28: mood },
+      moodByDay: { ...moodByDay, [todayDateKey]: mood },
     });
   };
 
   // Safe inspection click: ONLY selects the day to view, NEVER removes progress or mutates slipDays!
   const handleInspectDay = async (day: number) => {
-    if (day > 28) return;
+    if (day > currentDay) return;
     await VaultService.triggerLightHaptic();
     setSelectedDay(day);
   };
 
   // Explicit action to restore a day to clean if it was marked as a slip
-  const handleMarkDayClean = async (day: number) => {
+  const handleMarkDayClean = async () => {
     await VaultService.triggerSuccessHaptic();
-    const nextSlips = slipDays.filter((d) => d !== day);
-    const nextLogs = slipLogs.filter((l) => l.day !== day);
+    const nextSlips = slipDays.filter((entry) => entry !== selectedDateKey);
+    const nextLogs = slipLogs.filter((entry) => entry.dateKey !== selectedDateKey);
     await VaultService.saveState({
       slipDays: nextSlips,
       slipLogs: nextLogs,
@@ -98,22 +114,25 @@ export default function LogCalendarScreen() {
   // Explicit Save Slip Note from the Composer
   const handleSaveSlipLog = async () => {
     await VaultService.triggerMediumHaptic();
-    const targetDay = selectedDay <= 28 ? selectedDay : 28;
+    const targetDay = selectedDay <= currentDay ? selectedDay : currentDay;
+    const targetDate = new Date(today.getFullYear(), today.getMonth(), targetDay);
+    const targetDateKey = makeDateKey(targetDate);
     const noteText =
       slipNote.trim() ||
-      `Triggered during ${slipTrigger.toLowerCase()}. Resetting focus for the next 24 hours.`;
+      `Triggered during ${slipTrigger.toLowerCase()}. Take a moment to choose a helpful next step.`;
 
     const newEntry: SlipLogEntry = {
       id: `slip-${Date.now()}`,
       day: targetDay,
-      dateLabel: `Oct ${targetDay} · Logged`,
+      dateKey: targetDateKey,
+      dateLabel: `${targetDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · Logged`,
       trigger: slipTrigger,
       note: noteText,
     };
 
-    const nextSlipDays = slipDays.includes(targetDay)
+    const nextSlipDays = slipDays.includes(targetDateKey)
       ? slipDays
-      : [...slipDays, targetDay];
+      : [...slipDays, targetDateKey];
 
     await VaultService.saveState({
       slipDays: nextSlipDays,
@@ -125,8 +144,8 @@ export default function LogCalendarScreen() {
     setComposerOpen(false);
   };
 
-  const isSelectedDaySlip = slipDays.includes(selectedDay);
-  const selectedDayLog = slipLogs.find((l) => l.day === selectedDay);
+  const isSelectedDaySlip = slipDays.includes(selectedDateKey);
+  const selectedDayLog = slipLogs.find((entry) => entry.dateKey === selectedDateKey);
 
   return (
     <SafeAreaView
@@ -136,7 +155,6 @@ export default function LogCalendarScreen() {
       <TopNav
         leftType="brand"
         title="Log"
-        subtitle={`October · ${consistencyPct}% consistency`}
         rightType="lock"
       />
 
@@ -144,19 +162,19 @@ export default function LogCalendarScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 1. Today's Check-In (Fixed to Today: Day 28) */}
+        {/* 1. Today's Check-In */}
         <Animated.View
           entering={FadeInDown.duration(320)}
           style={styles.section}
         >
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-              Today's state (Day 28 · Today)
+              Today&apos;s state
             </Text>
             <Text style={[styles.sectionMeta, { color: theme.textMuted }]}>
               Logged:{' '}
               {(() => {
-                const raw = moodByDay[28] ?? selectedState;
+                const raw = moodByDay[todayDateKey] ?? (selectedState || 'No check-in');
                 const match = STATES.find((s) => s.id === raw || s.label === raw);
                 return match ? `${match.emoji} ${match.label}` : raw;
               })()}
@@ -169,7 +187,7 @@ export default function LogCalendarScreen() {
             contentContainerStyle={styles.stateScrollRow}
           >
             {STATES.map((s) => {
-              const currentMood = moodByDay[28] ?? selectedState;
+              const currentMood = moodByDay[todayDateKey] ?? selectedState;
               const active = currentMood === s.id;
               return (
                 <Pressable
@@ -206,7 +224,7 @@ export default function LogCalendarScreen() {
 
         {/* 2. Apple Liquid Graph Glass (Recovery Momentum Curve) */}
         <Animated.View entering={FadeInDown.delay(50).duration(340)}>
-          <LiquidGraph />
+          <LiquidGraph moodByDay={moodByDay} />
         </Animated.View>
 
         {/* 3. Calendar Grid (Tap Selects Day for Viewing — NEVER Removes Progress) */}
@@ -216,30 +234,16 @@ export default function LogCalendarScreen() {
         >
           <GlassCard borderRadius={22} contentStyle={styles.calendarGlassCard}>
             <View style={styles.calendarHeaderBlock}>
-            <View style={styles.calendarTitleRow}>
-              <Text style={[styles.calendarMonth, { color: theme.textPrimary }]}>
-                {cleanDaysCount} / 28 Clean Days
+              <Text style={[styles.calendarMonthLabel, { color: theme.textMuted }]}>
+                {monthLabel}
               </Text>
-              <View
-                style={[
-                  styles.cleanRatePill,
-                  { backgroundColor: Palette.accentSuccessSoft },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.cleanRatePillText,
-                    { color: Palette.accentSuccess },
-                  ]}
-                >
-                  {consistencyPct}% clean
-                </Text>
-              </View>
+              <Text style={[styles.calendarMonth, { color: theme.textPrimary }]}>
+                {daysWithoutSlipLog} of {currentDay} days without a logged slip
+              </Text>
+              <Text style={[styles.calendarHint, { color: theme.textMuted }]}>
+                Tap a date to inspect it. Log a slip with a note below.
+              </Text>
             </View>
-            <Text style={[styles.calendarHint, { color: theme.textMuted }]}>
-              Tap any date to inspect details · Slips are only logged with notes below
-            </Text>
-          </View>
 
           <View style={styles.weekdayRow}>
             {WEEKDAYS.map((w, i) => (
@@ -252,15 +256,16 @@ export default function LogCalendarScreen() {
           </View>
 
           <View style={styles.rowsContainer}>
-            {CALENDAR_ROWS.map((row, rIdx) => (
+            {calendarRows.map((row, rIdx) => (
               <View key={rIdx} style={styles.weekRow}>
                 {row.map((day, cIdx) => {
                   if (day === null) {
                     return <View key={`empty-${cIdx}`} style={styles.dayCellEmpty} />;
                   }
-                  const isFuture = day > 28;
-                  const isSlip = slipDays.includes(day);
-                  const isClean = !isFuture && !isSlip;
+                  const isFuture = day > currentDay;
+                  const dayKey = makeDateKey(new Date(today.getFullYear(), today.getMonth(), day));
+                  const isSlip = slipDays.includes(dayKey);
+                  const isLoggedWithoutSlip = !isFuture && !isSlip;
                   const isSelected = selectedDay === day;
 
                   return (
@@ -271,7 +276,7 @@ export default function LogCalendarScreen() {
                       style={[
                         styles.dayCell,
                         {
-                          backgroundColor: isClean
+                          backgroundColor: isLoggedWithoutSlip
                             ? Palette.primaryTealSoft
                             : isSlip
                               ? Palette.accentDangerSoft
@@ -288,7 +293,7 @@ export default function LogCalendarScreen() {
                         style={[
                           styles.dayNum,
                           {
-                            color: isClean
+                            color: isLoggedWithoutSlip
                               ? Palette.primaryPurple
                               : isSlip
                                 ? Palette.accentDanger
@@ -323,12 +328,12 @@ export default function LogCalendarScreen() {
             <View style={styles.inspectTopRow}>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.inspectTitle, { color: theme.textPrimary }]}>
-                Oct {selectedDay} {selectedDay === 28 ? '(Today)' : ''}
+                {new Date(today.getFullYear(), today.getMonth(), selectedDay).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })} {selectedDay === currentDay ? '(Today)' : ''}
               </Text>
               <Text style={[styles.inspectSub, { color: theme.textSecondary }]}>
                 {isSelectedDaySlip
                   ? `Slip logged: ${selectedDayLog?.trigger || 'Urge encounter'}`
-                  : 'Clean streak maintained · No urges or slips recorded'}
+                  : 'No slip is logged for this date.'}
               </Text>
             </View>
 
@@ -360,7 +365,7 @@ export default function LogCalendarScreen() {
                   },
                 ]}
               >
-                {isSelectedDaySlip ? 'Slip-up Logged' : 'Clean Day ✓'}
+                  {isSelectedDaySlip ? 'Slip logged' : 'No slip logged'}
               </Text>
             </View>
           </View>
@@ -371,11 +376,11 @@ export default function LogCalendarScreen() {
                 <Text
                   style={[styles.inspectNoteText, { color: theme.textSecondary }]}
                 >
-                  "{selectedDayLog.note}"
+                  &quot;{selectedDayLog.note}&quot;
                 </Text>
               )}
               <Pressable
-                onPress={() => handleMarkDayClean(selectedDay)}
+                onPress={handleMarkDayClean}
                 style={[
                   styles.restoreCleanBtn,
                   {
@@ -388,7 +393,7 @@ export default function LogCalendarScreen() {
                 <Text
                   style={[styles.restoreCleanText, { color: Palette.accentSuccess }]}
                 >
-                  Restore Oct {selectedDay} as Clean Day
+                  Remove slip log for this date
                 </Text>
               </Pressable>
             </View>
@@ -451,7 +456,7 @@ export default function LogCalendarScreen() {
               <Text
                 style={[styles.composerLabel, { color: theme.textSecondary }]}
               >
-                What triggered the urge on Day {selectedDay}?
+                What triggered the urge on {new Date(today.getFullYear(), today.getMonth(), selectedDay).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}?
               </Text>
 
               <View style={styles.triggerChipsRow}>
@@ -516,7 +521,7 @@ export default function LogCalendarScreen() {
                 ]}
               >
                 <Text style={styles.saveSlipBtnText}>
-                  Save Slip Note for Oct {selectedDay}
+                  Save slip note for {new Date(today.getFullYear(), today.getMonth(), selectedDay).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                 </Text>
               </Pressable>
             </View>
@@ -639,24 +644,17 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   calendarHeaderBlock: {
-    gap: 4,
+    gap: 5,
+    paddingBottom: 2,
   },
-  calendarTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  calendarMonthLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   calendarMonth: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  cleanRatePill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 99,
-  },
-  cleanRatePillText: {
-    fontSize: 11.5,
+    fontSize: 16,
+    lineHeight: 21,
     fontWeight: '700',
   },
   calendarHint: {

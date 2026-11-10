@@ -14,7 +14,7 @@ export default function TabLayout() {
       <Tabs.Screen name="dashboard" options={{ title: 'Home' }} />
       <Tabs.Screen name="challenges" options={{ title: 'Challenges' }} />
       <Tabs.Screen name="emergency-sos" options={{ title: 'Urge SOS' }} />
-      <Tabs.Screen name="ai-coach" options={{ title: 'AI Guide' }} />
+      <Tabs.Screen name="ai-coach" options={{ title: 'Reflect' }} />
       <Tabs.Screen name="progress" options={{ title: 'Progress' }} />
     </Tabs>
   );

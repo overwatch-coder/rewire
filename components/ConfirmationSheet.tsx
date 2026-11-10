@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import VaultService from '@/services/vault';
+import { VaultService } from '@/services/vault';
 
 interface ConfirmationSheetProps {
   visible: boolean;

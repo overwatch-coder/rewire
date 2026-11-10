@@ -1,12 +1,10 @@
-import VaultService, { PeerStory } from './vault';
+import { VaultService, PeerStory } from './vault';
 
 // Live Cloudflare Worker Edge Relay
 export const CLOUDFLARE_WORKER_URL: string | null =
   'https://rewire-community-api.overwatchinc.workers.dev';
 
 class CommunityApiService {
-  private isOnline = false;
-
   getBaseUrl(): string | null {
     return CLOUDFLARE_WORKER_URL;
   }
@@ -18,7 +16,6 @@ class CommunityApiService {
   async getStories(filter: 'all' | 'week1' | 'milestones' | string = 'all'): Promise<{
     stories: PeerStory[];
     isLive: boolean;
-    activePeers: number;
   }> {
     const baseUrl = this.getBaseUrl();
 
@@ -35,14 +32,18 @@ class CommunityApiService {
         clearTimeout(timeoutId);
 
         if (res.ok) {
-          const data = (await res.json()) as { stories: PeerStory[]; activePeers: number };
-          this.isOnline = true;
+          const data = (await res.json()) as { stories: PeerStory[] };
+          const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+          const liveStories = (Array.isArray(data.stories) ? data.stories : []).filter((story) => {
+            if (!story || typeof story.id !== 'string' || story.id.startsWith('story-seed-')) return false;
+            return !Number.isFinite(story.createdAt) || (story.createdAt as number) >= cutoff;
+          });
 
           // Merge remote stories with user's local stories / preserve local reaction states
           const state = await VaultService.loadState();
           const localMap = new Map((state.communityStories || []).map((s: PeerStory) => [s.id, s]));
 
-          const merged = data.stories.map((remoteStory: PeerStory) => {
+          const merged = liveStories.map((remoteStory: PeerStory) => {
             const local = localMap.get(remoteStory.id);
             if (local) {
               return {
@@ -54,23 +55,11 @@ class CommunityApiService {
             return remoteStory;
           });
 
-          // Also keep any user-created posts that were created locally
-          const remoteIds = new Set(data.stories.map((s: PeerStory) => s.id));
-          const localOnly = (state.communityStories || []).filter(
-            (s: PeerStory) => !remoteIds.has(s.id) && s.id.startsWith('post-')
-          );
-          const finalStories = [...localOnly, ...merged];
-
-          await VaultService.saveState({ communityStories: finalStories });
-          return {
-            stories: finalStories,
-            isLive: true,
-            activePeers: data.activePeers || 42,
-          };
+          VaultService.notify({ ...state, communityStories: merged });
+          return { stories: merged, isLive: true };
         }
-      } catch (err) {
+      } catch {
         // Fall back gracefully to local on-device vault
-        this.isOnline = false;
       }
     }
 
@@ -82,7 +71,7 @@ class CommunityApiService {
       return s.filterCategory === filter;
     });
 
-    return { stories: filtered, isLive: false, activePeers: 42 };
+    return { stories: filtered, isLive: false };
   }
 
   /**
@@ -97,8 +86,7 @@ class CommunityApiService {
     const trimmed = body.trim();
 
     if (baseUrl) {
-      try {
-        const res = await fetch(`${baseUrl}/api/community/stories`, {
+      const res = await fetch(`${baseUrl}/api/community/stories`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -108,120 +96,73 @@ class CommunityApiService {
           }),
         });
 
-        if (res.ok) {
-          const newStory = (await res.json()) as PeerStory;
-          // Also save copy in local state
-          const state = await VaultService.loadState();
-          await VaultService.saveState({
-            communityStories: [newStory, ...(state.communityStories || [])],
-          });
-          return newStory;
-        }
-      } catch (err) {
-        // Network error: fall through to local vault save
-      }
+      if (!res.ok) throw new Error(`Community post failed (${res.status})`);
+      const newStory = (await res.json()) as PeerStory;
+      const state = await VaultService.loadState();
+      VaultService.notify({
+        ...state,
+        communityStories: [newStory, ...(state.communityStories || [])],
+      });
+      return newStory;
     }
-
-    // Local save fallback
-    const state = await VaultService.loadState();
-    const fallbackStory: PeerStory = {
-      id: `post-${Date.now()}`,
-      filterCategory: daysClean >= 14 ? 'milestones' : 'week1',
-      initials: 'ME',
-      handle: 'You (Anonymous)',
-      meta: 'Just now',
-      streakBadge,
-      body: trimmed,
-      strengthCount: 1,
-      strengthSent: true,
-      relateCount: 0,
-      related: false,
-    };
-
-    await VaultService.saveState({
-      communityStories: [fallbackStory, ...(state.communityStories || [])],
-    });
-
-    return fallbackStory;
+    throw new Error('Community posting is unavailable while offline.');
   }
 
   /**
    * Send +1 Strength reaction to a story
    */
   async sendStrength(storyId: string): Promise<void> {
-    const baseUrl = this.getBaseUrl();
-    if (baseUrl) {
-      try {
-        await fetch(`${baseUrl}/api/community/stories/${storyId}/strength`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        });
-      } catch (e) {
-        // Silent fail
-      }
-    }
-
-    // Always update local state
     const state = await VaultService.loadState();
+    const story = (state.communityStories || []).find((item) => item.id === storyId);
+    if (story?.strengthSent) return;
+    const baseUrl = this.getBaseUrl();
+    if (!baseUrl) throw new Error('Reactions are unavailable while offline.');
+    const res = await fetch(`${baseUrl}/api/community/stories/${encodeURIComponent(storyId)}/strength`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error(`Reaction failed (${res.status})`);
+    const data = await res.json() as { strengthCount: number };
     const updated = (state.communityStories || []).map((s: PeerStory) => {
       if (s.id !== storyId) return s;
-      const nextSent = !s.strengthSent;
       return {
         ...s,
-        strengthSent: nextSent,
-        strengthCount: nextSent ? s.strengthCount + 1 : Math.max(0, s.strengthCount - 1),
+        strengthSent: true,
+        strengthCount: data.strengthCount,
       };
     });
-    await VaultService.saveState({ communityStories: updated });
+    VaultService.notify({ ...state, communityStories: updated });
   }
 
   /**
    * Send Relate reaction to a story
    */
   async sendRelate(storyId: string): Promise<void> {
-    const baseUrl = this.getBaseUrl();
-    if (baseUrl) {
-      try {
-        await fetch(`${baseUrl}/api/community/stories/${storyId}/relate`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        });
-      } catch (e) {
-        // Silent fail
-      }
-    }
-
-    // Always update local state
     const state = await VaultService.loadState();
+    const story = (state.communityStories || []).find((item) => item.id === storyId);
+    if (story?.related) return;
+    const baseUrl = this.getBaseUrl();
+    if (!baseUrl) throw new Error('Reactions are unavailable while offline.');
+    const res = await fetch(`${baseUrl}/api/community/stories/${encodeURIComponent(storyId)}/relate`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error(`Reaction failed (${res.status})`);
+    const data = await res.json() as { relateCount: number };
     const updated = (state.communityStories || []).map((s: PeerStory) => {
       if (s.id !== storyId) return s;
-      const nextRel = !s.related;
       return {
         ...s,
-        related: nextRel,
-        relateCount: nextRel ? s.relateCount + 1 : Math.max(0, s.relateCount - 1),
+        related: true,
+        relateCount: data.relateCount,
       };
     });
-    await VaultService.saveState({ communityStories: updated });
+    VaultService.notify({ ...state, communityStories: updated });
   }
 
   /**
    * Get active peer count in the focus room
    */
-  async getPresence(): Promise<number> {
-    const baseUrl = this.getBaseUrl();
-    if (baseUrl) {
-      try {
-        const res = await fetch(`${baseUrl}/api/community/presence`);
-        if (res.ok) {
-          const data = (await res.json()) as { activePeers: number };
-          return data.activePeers;
-        }
-      } catch (e) {
-        // Fallback
-      }
-    }
-    return 42;
+  async getPresence(): Promise<null> {
+    return null;
   }
 }
 

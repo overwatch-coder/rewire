@@ -27,7 +27,7 @@ import Animated, {
   FadeInDown,
 } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import VaultService, { VaultState } from '@/services/vault';
+import { VaultService, VaultState } from '@/services/vault';
 
 export function BiometricVaultModal() {
   const { theme } = useResolveTheme();

@@ -17,7 +17,6 @@ import {
   Check,
   Delete,
   RotateCcw,
-  ShieldCheck,
   ArrowLeft,
 } from 'lucide-react-native';
 import Animated, {
@@ -36,7 +35,7 @@ import {
   DisguiseSelector,
   getActiveDisguiseInfo,
 } from '@/components/DisguiseSelector';
-import VaultService, { LockMethod, VaultState } from '@/services/vault';
+import { VaultService, LockMethod, VaultState } from '@/services/vault';
 
 // Explicit 3x3 rows so flex-wrap / border widths never clip column 3
 const PATTERN_ROWS = [
@@ -131,7 +130,7 @@ export default function VaultLockScreen() {
   const isSetupFlow =
     params.mode === 'setup' ||
     params.mode === 'change' ||
-    (vaultState !== null && !vaultState.lockConfigured);
+    (vaultState !== null && (!vaultState.lockConfigured || !vaultState.passcodeConfigured));
   const isUnlockMode = !isFromSettings && !isSetupFlow;
 
   const [setupStep, setSetupStep] = useState<'primary' | 'fallback_pin'>('primary');
@@ -185,6 +184,12 @@ export default function VaultLockScreen() {
   }));
 
   const completeUnlockAndProceed = async (patch?: Partial<VaultState>) => {
+    await VaultService.saveState({
+      lockConfigured: true,
+      lockMethod: method,
+      ...patch,
+    });
+    VaultService.setSessionUnlocked(true);
     setUnlocked(true);
     setStatusError(false);
     setStatusMsg(
@@ -193,11 +198,6 @@ export default function VaultLockScreen() {
         : 'Vault verified · Entering Rewire...'
     );
     await VaultService.triggerSuccessHaptic();
-    await VaultService.saveState({
-      lockConfigured: true,
-      lockMethod: method,
-      ...patch,
-    });
     setTimeout(() => {
       if (isFromSettings) {
         router.replace('/settings' as any);
@@ -242,6 +242,12 @@ export default function VaultLockScreen() {
   // 2. PIN handler
   const handlePinDigit = async (digit: string) => {
     if (unlocked || pinInput.length >= 4) return;
+    const lockedUntil = vaultState?.pinLockedUntil ?? 0;
+    if (lockedUntil > Date.now()) {
+      setStatusError(true);
+      setStatusMsg(`Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)} seconds.`);
+      return;
+    }
     await VaultService.triggerLightHaptic();
     const next = pinInput + digit;
     setPinInput(next);
@@ -249,22 +255,32 @@ export default function VaultLockScreen() {
 
     if (next.length === 4) {
       if (isSetupFlow) {
+        if (/^(\d)\1{3}$/.test(next) || /^(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210)$/.test(next)) {
+          setStatusError(true);
+          setStatusMsg('Choose a less predictable 4-digit passcode.');
+          setTimeout(() => setPinInput(''), 450);
+          return;
+        }
         await completeUnlockAndProceed({
           vaultPin: next,
           passcodeConfigured: true,
           lockMethod: pendingPrimaryMethod,
-          vaultPattern: pendingPattern ?? vaultState?.vaultPattern ?? [1, 2, 5, 8],
+          vaultPattern: pendingPattern ?? vaultState?.vaultPattern ?? [],
           patternConfigured: pendingPrimaryMethod === 'pattern' || Boolean(vaultState?.patternConfigured),
           biometricsEnabled: pendingPrimaryMethod === 'biometric' || Boolean(vaultState?.biometricsEnabled),
           lockConfigured: true,
         });
       } else {
-        const savedPin = vaultState?.vaultPin || '1234';
+        const savedPin = vaultState?.vaultPin || '';
         if (next === savedPin) {
+          await VaultService.resetPinFailures();
           await completeUnlockAndProceed();
         } else {
+          const failure = await VaultService.recordPinFailure();
           setStatusError(true);
-          setStatusMsg('Incorrect passcode. Default is 1234 or reset in Settings.');
+          setStatusMsg(failure.lockedUntil > Date.now()
+            ? 'Too many attempts. Passcode entry is locked for 60 seconds.'
+            : 'Incorrect passcode. Try again or use your other configured unlock method.');
           setTimeout(() => setPinInput(''), 450);
         }
       }
@@ -362,14 +378,26 @@ export default function VaultLockScreen() {
       }
       await completeUnlockAndProceed({ vaultPattern: patternInput });
     } else {
-      const saved = vaultState?.vaultPattern ?? [1, 2, 5, 8];
+      if ((vaultState?.pinLockedUntil ?? 0) > Date.now()) {
+        setStatusError(true);
+        setStatusMsg(`Too many attempts. Try again in ${Math.ceil(((vaultState?.pinLockedUntil ?? 0) - Date.now()) / 1000)} seconds.`);
+        return;
+      }
+      const saved = vaultState?.vaultPattern ?? [];
       const matches =
         saved.length === patternInput.length &&
         saved.every((val, i) => val === patternInput[i]);
       if (matches) {
+        await VaultService.resetPinFailures();
         await completeUnlockAndProceed();
       } else {
-        await completeUnlockAndProceed({ vaultPattern: patternInput });
+        const failure = await VaultService.recordPinFailure();
+        patternRef.current = [];
+        setPatternInput([]);
+        setStatusError(true);
+        setStatusMsg(failure.lockedUntil > Date.now()
+          ? 'Too many attempts. Unlock is paused for 60 seconds.'
+          : 'Incorrect pattern. Try again or use another configured unlock method.');
       }
     }
   };

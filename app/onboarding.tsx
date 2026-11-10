@@ -37,13 +37,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import VaultService, { HabitItem } from '@/services/vault';
+import { VaultService, HabitItem } from '@/services/vault';
 
 const GOALS = [
   {
     id: 'Mental Clarity',
     title: 'Mental Clarity',
-    desc: 'Clear brain fog & sharp focus',
+    desc: 'Build routines that support the focus you want',
     tag: 'Focus',
     Icon: Sparkles,
   },
@@ -71,7 +71,7 @@ const GOALS = [
   {
     id: 'Physical Energy',
     title: 'Physical Drive',
-    desc: 'Higher daily energy & vitality',
+    desc: 'Make space for activities that feel energizing',
     tag: 'Vitality',
     Icon: Zap,
   },
@@ -107,9 +107,9 @@ const TRIGGERS = [
     id: 'Stress SOS',
     title: 'Work & Study Burnout',
     window: 'Evenings',
-    desc: 'Seeking a quick dopamine escape after stress',
-    shieldTitle: 'Urge Surfer 4-7-8 Protocol',
-    shieldRule: 'Run 4 guided breathing cycles before reacting',
+    desc: 'Turning to a screen when work or study feels stressful',
+    shieldTitle: 'Pause and breathe',
+    shieldRule: 'Try a few guided breathing cycles before choosing what to do next',
     Icon: Zap,
   },
   {
@@ -127,20 +127,20 @@ const MILESTONES = [
   {
     days: 7,
     label: '7 Days',
-    tier: 'The Reset',
-    desc: 'Clear initial brain fog and establish a clean evening routine',
+    tier: 'First Week',
+    desc: 'Track your routine and notice what supports your goals',
   },
   {
     days: 14,
     label: '14 Days',
-    tier: 'The Rewire',
-    desc: 'Weaken automatic late-night habit loops and stabilize sleep',
+    tier: 'Two Weeks',
+    desc: 'Keep practicing routines that fit your life and goals',
   },
   {
     days: 30,
     label: '30 Days',
-    tier: 'Full Command',
-    desc: 'One full month of consistent self-command and clarity',
+    tier: 'One Month',
+    desc: 'Review your progress and decide what you want to focus on next',
   },
 ];
 
@@ -890,7 +890,7 @@ export default function PersonalSetupScreen() {
                     <Text
                       style={[styles.timelineCaption, { color: theme.textMuted }]}
                     >
-                      Peak Urge
+                      Check-in
                     </Text>
                   </View>
 

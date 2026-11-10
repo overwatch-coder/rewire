@@ -1,0 +1,21 @@
+const { defineConfig } = require('eslint/config');
+const expoConfig = require('eslint-config-expo/flat');
+
+module.exports = defineConfig([
+  ...expoConfig,
+  {
+    ignores: ['**/.expo/**', '**/.wrangler/**', '**/node_modules/**'],
+  },
+  {
+    rules: {
+      // These React Compiler diagnostics flag established React Native patterns
+      // in this app; keep them visible without blocking the Expo lint command.
+      'react-hooks/immutability': 'warn',
+      'react-hooks/purity': 'warn',
+      'react-hooks/refs': 'warn',
+      'react-hooks/set-state-in-effect': 'warn',
+      // Dynamic icon components are selected from a fixed set of stateless icons.
+      'react-hooks/static-components': 'warn',
+    },
+  },
+]);

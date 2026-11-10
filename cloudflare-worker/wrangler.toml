@@ -7,3 +7,19 @@ compatibility_date = "2024-09-23"
 binding = "COMMUNITY_KV"
 id = "ec9583e3a2294104b26c1f92b0e46189"
 
+[[ratelimits]]
+name = "COMMUNITY_POST_LIMITER"
+namespace_id = "1001"
+
+[ratelimits.simple]
+limit = 5
+period = 60
+
+[[ratelimits]]
+name = "COMMUNITY_REACTION_LIMITER"
+namespace_id = "1002"
+
+[ratelimits.simple]
+limit = 30
+period = 60
+

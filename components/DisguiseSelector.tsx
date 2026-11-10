@@ -22,7 +22,7 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import VaultService, { DisguiseIconKey, VaultState } from '@/services/vault';
+import { VaultService, DisguiseIconKey, VaultState } from '@/services/vault';
 
 export const DISGUISE_ICONS: {
   key: DisguiseIconKey;
@@ -91,7 +91,6 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
   }, [savedCustomName]);
 
   const activeInfo = getActiveDisguiseInfo(vaultState);
-  const ActivePreviewIcon = activeInfo.Icon;
   const CustomIconComp = getDisguiseIconComponent(savedCustomIcon);
 
   const handleSelectMode = async (

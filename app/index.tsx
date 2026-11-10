@@ -12,7 +12,7 @@ import Animated, {
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { RewireMark } from '@/components/RewireMark';
-import VaultService from '@/services/vault';
+import { VaultService } from '@/services/vault';
 
 export default function SplashScreenPage() {
   const router = useRouter();
@@ -51,7 +51,12 @@ export default function SplashScreenPage() {
     const timer = setTimeout(async () => {
       try {
         const state = await VaultService.loadState();
-        if (state.userState === 'returning' && state.lockConfigured) {
+        if (
+          state.userState === 'returning' &&
+          (!state.lockConfigured || !state.passcodeConfigured)
+        ) {
+          router.replace('/vault-lock?mode=setup' as any);
+        } else if (state.userState === 'returning' && state.lockConfigured) {
           router.replace('/vault-lock' as any);
         } else if (state.userState === 'returning') {
           router.replace('/(tabs)/dashboard' as any);
