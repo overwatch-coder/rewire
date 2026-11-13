@@ -186,11 +186,11 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
     await setIOSHomeIcon(iconKey);
   };
 
-  const handleAddShortcut = async () => {
+  const handleAddShortcut = () => {
     if (runningInExpoGo) {
       setNotice({
         title: 'Shortcut unavailable in Expo Go',
-        message: 'Expo Go cannot add Rewire shortcuts. Close Expo Go and open the Rewire app you installed, then choose this option again.',
+        message: 'Expo Go cannot create a Home Screen shortcut for Rewire. Open the installed Rewire app and try again.',
       });
       return;
     }
@@ -201,18 +201,26 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
         : activeDecoy === 'Custom'
           ? savedCustomIcon
           : 'ShieldCheck';
-    try {
-      const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
-      const requested = LauncherDisguise.requestPinShortcut(activeInfo.name, iconName);
-      setNotice({
-        title: requested ? 'Confirm the shortcut' : 'Shortcut not supported',
-        message: requested
-          ? 'Android will ask you to confirm adding this shortcut. Rewire remains in your app drawer; you can remove its existing Home Screen shortcut afterward.'
-          : 'This Home Screen launcher does not support pinned shortcuts on this device.',
-      });
-    } catch {
-      setNotice({ title: 'Shortcut unavailable', message: 'This Rewire build could not request a Home Screen shortcut. Install the latest Android app build and try again.' });
-    }
+    setNotice({
+      title: 'Add this shortcut?',
+      message: `This will request a “${activeInfo.name}” shortcut on your Home Screen. The Rewire app remains in your app drawer. Your launcher may show another confirmation, or add it directly.`,
+      confirmLabel: 'Add shortcut',
+      cancelLabel: 'Cancel',
+      onConfirm: async () => {
+        try {
+          const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
+          const requested = LauncherDisguise.requestPinShortcut(activeInfo.name, iconName);
+          setNotice({
+            title: requested ? 'Shortcut request sent' : 'Shortcut not supported',
+            message: requested
+              ? 'Check your Home Screen for the new shortcut. Some launchers add it directly; others ask you to confirm.'
+              : 'This Home Screen launcher does not support pinned shortcuts on this device.',
+          });
+        } catch {
+          setNotice({ title: 'Shortcut unavailable', message: 'This Rewire build could not request a Home Screen shortcut. Install the latest Android app build and try again.' });
+        }
+      },
+    });
   };
 
   return (

@@ -32,6 +32,7 @@ export interface PeerStory {
   strengthSent: boolean;
   relateCount: number;
   related: boolean;
+  commentsCount?: number;
 }
 
 export interface SlipLogEntry {

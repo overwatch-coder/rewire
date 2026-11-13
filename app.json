@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.anonymous.rewire",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#09090B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

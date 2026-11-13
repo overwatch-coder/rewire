@@ -12,13 +12,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Headphones, Plus, Search, Send, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import { Heart, Headphones, MessageCircle, Plus, Search, Send, ShieldCheck, Users, Zap } from 'lucide-react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { BottomDock } from '@/components/BottomDock';
 import { VaultService, VaultState } from '@/services/vault';
-import { CommunityApi, CommunitySpace } from '@/services/communityApi';
+import { CommunityApi, CommunityComment, CommunitySpace, StoryInteractions } from '@/services/communityApi';
 
 type StoryFilter = 'all' | 'week1' | 'milestones';
 const FILTERS: { key: StoryFilter; label: string }[] = [
@@ -44,6 +44,12 @@ export default function CommunityScreen() {
   const [spaceDescription, setSpaceDescription] = useState('');
   const [creating, setCreating] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [openCommentStoryIds, setOpenCommentStoryIds] = useState<string[]>([]);
+  const [commentsByStory, setCommentsByStory] = useState<Record<string, CommunityComment[]>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [loadingCommentsFor, setLoadingCommentsFor] = useState<string | null>(null);
+  const [postingCommentFor, setPostingCommentFor] = useState<string | null>(null);
+  const [reactingToComment, setReactingToComment] = useState<string | null>(null);
 
   const loadSpaces = useCallback(async () => {
     setSpacesLoading(true);
@@ -122,12 +128,90 @@ export default function CommunityScreen() {
   };
 
   const reactToStory = async (id: string, type: 'strength' | 'relate') => {
+    const story = stories.find((item) => item.id === id);
+    if ((type === 'strength' && story?.strengthSent) || (type === 'relate' && story?.related)) return;
     await VaultService.triggerLightHaptic();
     try {
       if (type === 'strength') await CommunityApi.sendStrength(id);
       else await CommunityApi.sendRelate(id);
     } catch {
       setPostError('Reactions are unavailable right now.');
+    }
+  };
+
+  const applyStoryInteractions = async (storyId: string, state: StoryInteractions) => {
+    setCommentsByStory((current) => ({ ...current, [storyId]: state.comments }));
+    const currentState = await VaultService.loadState();
+    VaultService.notify({
+      ...currentState,
+      communityStories: currentState.communityStories.map((story) => story.id === storyId
+        ? {
+            ...story,
+            strengthCount: state.strengthCount,
+            strengthSent: state.strengthSent,
+            relateCount: state.relateCount,
+            related: state.related,
+            commentsCount: state.commentsCount,
+          }
+        : story),
+    });
+  };
+
+  const toggleComments = async (storyId: string) => {
+    if (openCommentStoryIds.includes(storyId)) {
+      setOpenCommentStoryIds((ids) => ids.filter((id) => id !== storyId));
+      return;
+    }
+    setOpenCommentStoryIds((ids) => [...ids, storyId]);
+    if (commentsByStory[storyId]) return;
+    setLoadingCommentsFor(storyId);
+    try {
+      await applyStoryInteractions(storyId, await CommunityApi.getStoryInteractions(storyId));
+    } catch {
+      setPostError('Comments are unavailable right now. Please try again.');
+    } finally {
+      setLoadingCommentsFor((current) => current === storyId ? null : current);
+    }
+  };
+
+  const postComment = async (storyId: string) => {
+    const body = (commentDrafts[storyId] ?? '').trim();
+    if (body.length < 2 || postingCommentFor) return;
+    setPostingCommentFor(storyId);
+    setPostError('');
+    try {
+      const comment = await CommunityApi.postComment(storyId, body);
+      setCommentsByStory((current) => ({ ...current, [storyId]: [...(current[storyId] ?? []), comment] }));
+      setCommentDrafts((current) => ({ ...current, [storyId]: '' }));
+      const currentState = await VaultService.loadState();
+      VaultService.notify({
+        ...currentState,
+        communityStories: currentState.communityStories.map((story) => story.id === storyId
+          ? { ...story, commentsCount: (story.commentsCount ?? 0) + 1 }
+          : story),
+      });
+    } catch (error) {
+      setPostError(error instanceof Error ? error.message : 'Your comment could not be posted. Please try again.');
+    } finally {
+      setPostingCommentFor(null);
+    }
+  };
+
+  const reactToComment = async (storyId: string, comment: CommunityComment) => {
+    if (comment.reacted || reactingToComment) return;
+    setReactingToComment(comment.id);
+    try {
+      const result = await CommunityApi.reactToComment(storyId, comment.id);
+      setCommentsByStory((current) => ({
+        ...current,
+        [storyId]: (current[storyId] ?? []).map((item) => item.id === comment.id
+          ? { ...item, reactionCount: result.reactionCount, reacted: result.reacted }
+          : item),
+      }));
+    } catch {
+      setPostError('That comment reaction could not be saved. Please try again.');
+    } finally {
+      setReactingToComment(null);
     }
   };
 
@@ -249,15 +333,83 @@ export default function CommunityScreen() {
             </View>
             <Text style={[styles.storyBody, { color: theme.textSecondary }]}>{story.body}</Text>
             <View style={styles.reactions}>
-              <Pressable accessibilityRole="button" onPress={() => void reactToStory(story.id, 'strength')} style={styles.reactionButton}>
-                <Zap size={15} color={Palette.primaryPurple} />
-                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{story.strengthCount} Strength</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: story.strengthSent, disabled: story.strengthSent }}
+                disabled={story.strengthSent}
+                onPress={() => void reactToStory(story.id, 'strength')}
+                style={[styles.reactionButton, story.strengthSent && styles.reactionSelected]}
+              >
+                <Zap size={15} color={story.strengthSent ? Palette.primaryPurple : theme.textMuted} />
+                <Text style={[styles.reactionText, { color: story.strengthSent ? Palette.primaryPurple : theme.textSecondary }]}>{story.strengthCount} Strength</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => void reactToStory(story.id, 'relate')} style={styles.reactionButton}>
-                <Users size={15} color={Palette.primaryPurple} />
-                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{story.relateCount} Relate</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: story.related, disabled: story.related }}
+                disabled={story.related}
+                onPress={() => void reactToStory(story.id, 'relate')}
+                style={[styles.reactionButton, story.related && styles.reactionSelected]}
+              >
+                <Users size={15} color={story.related ? Palette.primaryPurple : theme.textMuted} />
+                <Text style={[styles.reactionText, { color: story.related ? Palette.primaryPurple : theme.textSecondary }]}>{story.relateCount} Relate</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: openCommentStoryIds.includes(story.id) }} onPress={() => void toggleComments(story.id)} style={styles.reactionButton}>
+                <MessageCircle size={15} color={Palette.primaryPurple} />
+                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{story.commentsCount ?? commentsByStory[story.id]?.length ?? 0} Comments</Text>
               </Pressable>
             </View>
+            {openCommentStoryIds.includes(story.id) && (
+              <View style={[styles.commentsPanel, { borderTopColor: theme.borderSubtle }]}>
+                <Text style={[styles.commentsTitle, { color: theme.textPrimary }]}>Comments</Text>
+                {loadingCommentsFor === story.id ? (
+                  <ActivityIndicator size="small" color={Palette.primaryPurple} />
+                ) : (commentsByStory[story.id] ?? []).length ? (
+                  (commentsByStory[story.id] ?? []).map((comment) => (
+                    <View key={comment.id} style={styles.commentRow}>
+                      <View style={[styles.commentBubble, { backgroundColor: theme.bgSurfaceRaised }]}>
+                        <Text style={[styles.commentAuthor, { color: Palette.primaryPurple }]}>{comment.handle}</Text>
+                        <Text style={[styles.commentBody, { color: theme.textSecondary }]}>{comment.body}</Text>
+                        <Text style={[styles.commentTime, { color: theme.textMuted }]}>{new Date(comment.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={comment.reacted ? `Already supported by you, ${comment.reactionCount} reactions` : `Support comment, ${comment.reactionCount} reactions`}
+                        accessibilityState={{ selected: comment.reacted, disabled: comment.reacted }}
+                        disabled={comment.reacted || reactingToComment === comment.id}
+                        onPress={() => void reactToComment(story.id, comment)}
+                        style={[styles.commentReaction, comment.reacted && styles.reactionSelected]}
+                      >
+                        <Heart size={14} color={comment.reacted ? Palette.primaryPurple : theme.textMuted} fill={comment.reacted ? Palette.primaryPurple : 'transparent'} />
+                        <Text style={[styles.commentReactionCount, { color: comment.reacted ? Palette.primaryPurple : theme.textMuted }]}>{comment.reactionCount}</Text>
+                      </Pressable>
+                    </View>
+                  ))
+                ) : (
+                  <Text style={[styles.noComments, { color: theme.textMuted }]}>No comments yet. Add a thoughtful reply.</Text>
+                )}
+                <View style={[styles.commentComposer, { borderColor: theme.borderSubtle, backgroundColor: theme.bgCanvas }]}>
+                  <TextInput
+                    accessibilityLabel="Write a comment"
+                    value={commentDrafts[story.id] ?? ''}
+                    onChangeText={(text) => setCommentDrafts((current) => ({ ...current, [story.id]: text }))}
+                    placeholder="Write a comment…"
+                    placeholderTextColor={theme.textMuted}
+                    maxLength={300}
+                    multiline
+                    style={[styles.commentInput, { color: theme.textPrimary }]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Post comment"
+                    disabled={(commentDrafts[story.id] ?? '').trim().length < 2 || postingCommentFor === story.id}
+                    onPress={() => void postComment(story.id)}
+                    style={[styles.commentSend, { opacity: (commentDrafts[story.id] ?? '').trim().length >= 2 && postingCommentFor !== story.id ? 1 : 0.45 }]}
+                  >
+                    {postingCommentFor === story.id ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Send size={15} color="#FFFFFF" />}
+                  </Pressable>
+                </View>
+              </View>
+            )}
           </Animated.View>
         )) : (
           <View style={[styles.emptyStories, { backgroundColor: theme.bgSurface }]}>
@@ -331,6 +483,20 @@ const styles = StyleSheet.create({
   reactions: { flexDirection: 'row', gap: 18 },
   reactionButton: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6 },
   reactionText: { fontSize: 12.5, fontWeight: '600' },
+  reactionSelected: { opacity: 0.85 },
+  commentsPanel: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 11 },
+  commentsTitle: { fontSize: 14, fontWeight: '700' },
+  commentRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  commentBubble: { flex: 1, paddingHorizontal: 11, paddingVertical: 9, borderRadius: 13, gap: 4 },
+  commentAuthor: { fontSize: 11, fontWeight: '700' },
+  commentBody: { fontSize: 13, lineHeight: 19 },
+  commentTime: { fontSize: 10, alignSelf: 'flex-end' },
+  commentReaction: { minWidth: 40, minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 12 },
+  commentReactionCount: { fontSize: 11, fontWeight: '600' },
+  noComments: { fontSize: 12.5, lineHeight: 18 },
+  commentComposer: { minHeight: 46, maxHeight: 112, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 13, paddingLeft: 11, paddingRight: 5 },
+  commentInput: { flex: 1, maxHeight: 94, paddingVertical: 8, fontSize: 13 },
+  commentSend: { width: 36, height: 36, borderRadius: 11, backgroundColor: Palette.primaryPurple, justifyContent: 'center', alignItems: 'center' },
   emptyStories: { borderRadius: 14, padding: 16, gap: 5 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end' },
   modalSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 28, gap: 13 },

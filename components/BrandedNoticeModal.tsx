@@ -6,6 +6,9 @@ export interface BrandedNotice {
   title: string;
   message: string;
   buttonLabel?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm?: () => void | Promise<void>;
 }
 
 export function BrandedNoticeModal({
@@ -36,16 +39,39 @@ export function BrandedNoticeModal({
           <Text style={[styles.message, { color: theme.textSecondary }]}>
             {notice?.message}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onDismiss}
-            style={({ pressed }) => [
-              styles.button,
-              { backgroundColor: pressed ? Palette.primaryPurpleBorder : Palette.primaryPurple },
-            ]}
-          >
-            <Text style={styles.buttonLabel}>{notice?.buttonLabel ?? 'Got it'}</Text>
-          </Pressable>
+          {notice?.confirmLabel && notice.onConfirm ? (
+            <View style={styles.actions}>
+              <Pressable accessibilityRole="button" onPress={onDismiss} style={({ pressed }) => [styles.cancelButton, { opacity: pressed ? 0.7 : 1 }]}>
+                <Text style={[styles.cancelLabel, { color: theme.textSecondary }]}>{notice.cancelLabel ?? 'Cancel'}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  const confirm = notice.onConfirm;
+                  onDismiss();
+                  void confirm?.();
+                }}
+                style={({ pressed }) => [
+                  styles.button,
+                  styles.confirmButton,
+                  { backgroundColor: pressed ? Palette.primaryPurpleBorder : Palette.primaryPurple },
+                ]}
+              >
+                <Text style={styles.buttonLabel}>{notice.confirmLabel}</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onDismiss}
+              style={({ pressed }) => [
+                styles.button,
+                { backgroundColor: pressed ? Palette.primaryPurpleBorder : Palette.primaryPurple },
+              ]}
+            >
+              <Text style={styles.buttonLabel}>{notice?.buttonLabel ?? 'Got it'}</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>
@@ -77,5 +103,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
+  cancelButton: { flex: 1, minHeight: 48, paddingHorizontal: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  cancelLabel: { fontSize: 14, fontWeight: '600' },
+  confirmButton: { flex: 1, marginTop: 0 },
   buttonLabel: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
 });

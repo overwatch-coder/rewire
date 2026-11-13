@@ -1,10 +1,29 @@
 import { VaultService, PeerStory } from './vault';
+import { getCommunityIdentityHeaders } from './communityIdentity';
 
 export interface CommunitySpace {
   id: string;
   title: string;
   description: string;
   createdAt: number;
+}
+
+export interface CommunityComment {
+  id: string;
+  handle: string;
+  body: string;
+  createdAt: number;
+  reactionCount: number;
+  reacted: boolean;
+}
+
+export interface StoryInteractions {
+  strengthCount: number;
+  strengthSent: boolean;
+  relateCount: number;
+  related: boolean;
+  comments: CommunityComment[];
+  commentsCount: number;
 }
 
 // Live Cloudflare Worker Edge Relay
@@ -19,9 +38,10 @@ class CommunityApiService {
   private async requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const baseUrl = this.getBaseUrl();
     if (!baseUrl) throw new Error('Community spaces are unavailable while offline.');
+    const identityHeaders = await getCommunityIdentityHeaders();
     const response = await fetch(`${baseUrl}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      headers: { 'Content-Type': 'application/json', ...identityHeaders, ...init?.headers },
     });
     const data = await response.json().catch(() => ({})) as T & { error?: string };
     if (!response.ok) throw new Error(data.error || `Community request failed (${response.status}).`);
@@ -70,9 +90,10 @@ class CommunityApiService {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4000);
 
+        const identityHeaders = await getCommunityIdentityHeaders();
         const res = await fetch(`${baseUrl}/api/community/stories?filter=${filter}`, {
           method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...identityHeaders },
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
@@ -85,21 +106,9 @@ class CommunityApiService {
             return Number.isFinite(story.createdAt) && (story.createdAt as number) >= cutoff;
           });
 
-          // Merge remote stories with user's local stories / preserve local reaction states
+          // Worker reaction state is authoritative and survives app restarts and disguise changes.
           const state = await VaultService.loadState();
-          const localMap = new Map((state.communityStories || []).map((s: PeerStory) => [s.id, s]));
-
-          const merged = liveStories.map((remoteStory: PeerStory) => {
-            const local = localMap.get(remoteStory.id);
-            if (local) {
-              return {
-                ...remoteStory,
-                strengthSent: local.strengthSent,
-                related: local.related,
-              };
-            }
-            return remoteStory;
-          });
+          const merged = liveStories;
 
           VaultService.notify({ ...state, communityStories: merged });
           return { stories: merged, isLive: true };
@@ -140,7 +149,7 @@ class CommunityApiService {
     if (baseUrl) {
       const res = await fetch(`${baseUrl}/api/community/stories`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...await getCommunityIdentityHeaders() },
           body: JSON.stringify({
             body: trimmed,
             daysClean,
@@ -160,6 +169,24 @@ class CommunityApiService {
     throw new Error('Community posting is unavailable while offline.');
   }
 
+  async getStoryInteractions(storyId: string): Promise<StoryInteractions> {
+    return this.requestJson<StoryInteractions>(`/api/community/stories/${encodeURIComponent(storyId)}/interactions`);
+  }
+
+  async postComment(storyId: string, body: string): Promise<CommunityComment> {
+    const response = await this.requestJson<{ comment: CommunityComment }>(
+      `/api/community/stories/${encodeURIComponent(storyId)}/comments`,
+      { method: 'POST', body: JSON.stringify({ body: body.trim() }) },
+    );
+    return response.comment;
+  }
+
+  async reactToComment(storyId: string, commentId: string): Promise<{ reactionCount: number; reacted: boolean }> {
+    return this.requestJson(`/api/community/stories/${encodeURIComponent(storyId)}/comments/${encodeURIComponent(commentId)}/react`, {
+      method: 'POST',
+    });
+  }
+
   /**
    * Send +1 Strength reaction to a story
    */
@@ -169,16 +196,18 @@ class CommunityApiService {
     if (story?.strengthSent) return;
     const baseUrl = this.getBaseUrl();
     if (!baseUrl) throw new Error('Reactions are unavailable while offline.');
+    const identityHeaders = await getCommunityIdentityHeaders();
     const res = await fetch(`${baseUrl}/api/community/stories/${encodeURIComponent(storyId)}/strength`, {
       method: 'POST',
+      headers: identityHeaders,
     });
     if (!res.ok) throw new Error(`Reaction failed (${res.status})`);
-    const data = await res.json() as { strengthCount: number };
+    const data = await res.json() as { strengthCount: number; reacted: boolean };
     const updated = (state.communityStories || []).map((s: PeerStory) => {
       if (s.id !== storyId) return s;
       return {
         ...s,
-        strengthSent: true,
+        strengthSent: data.reacted,
         strengthCount: data.strengthCount,
       };
     });
@@ -194,16 +223,18 @@ class CommunityApiService {
     if (story?.related) return;
     const baseUrl = this.getBaseUrl();
     if (!baseUrl) throw new Error('Reactions are unavailable while offline.');
+    const identityHeaders = await getCommunityIdentityHeaders();
     const res = await fetch(`${baseUrl}/api/community/stories/${encodeURIComponent(storyId)}/relate`, {
       method: 'POST',
+      headers: identityHeaders,
     });
     if (!res.ok) throw new Error(`Reaction failed (${res.status})`);
-    const data = await res.json() as { relateCount: number };
+    const data = await res.json() as { relateCount: number; reacted: boolean };
     const updated = (state.communityStories || []).map((s: PeerStory) => {
       if (s.id !== storyId) return s;
       return {
         ...s,
-        related: true,
+        related: data.reacted,
         relateCount: data.relateCount,
       };
     });

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { ArrowLeft, Headphones, Mic, MicOff, Send, Users } from 'lucide-react-native';
+import { ArrowLeft, Headphones, LogOut, Mic, MicOff, Send, Users, X } from 'lucide-react-native';
 import type { Message } from '@cloudflare/realtimekit';
 import { useRealtimeKitClient } from '@cloudflare/realtimekit-react-native';
 import { Palette, useResolveTheme } from '@/constants/Theme';
@@ -22,7 +22,9 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
+  const [participants, setParticipants] = useState<{ id: string; name?: string }[]>([]);
   const [error, setError] = useState('');
+  const [leaveConfirmationOpen, setLeaveConfirmationOpen] = useState(false);
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const sortMessages = (items: Message[]) => items.sort((a, b) =>
@@ -74,6 +76,18 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     };
   }, [joined, meeting]);
 
+  useEffect(() => {
+    if (!joined || !meeting) return;
+    const updateParticipants = () => {
+      setParticipants(meeting.participants.joined.toArray().map((participant) => ({ id: participant.id, name: participant.name })));
+    };
+    updateParticipants();
+    meeting.participants.joined.on('participantsUpdate', updateParticipants);
+    return () => {
+      meeting.participants.joined.off('participantsUpdate', updateParticipants);
+    };
+  }, [joined, meeting]);
+
   const joinRoom = async () => {
     if (joining || !roomId) return;
     setJoining(true);
@@ -84,6 +98,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
       if (!client) throw new Error('The live room could not be started on this device.');
       await client.join();
       setMicEnabled(client.self.audioEnabled);
+      setParticipants(client.participants.joined.toArray().map((participant) => ({ id: participant.id, name: participant.name })));
       setJoined(true);
     } catch (joinError) {
       setError(joinError instanceof Error ? joinError.message : 'Could not join this space. Try again.');
@@ -91,6 +106,23 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     } finally {
       setJoining(false);
     }
+  };
+
+  const leaveRoom = async () => {
+    setLeaveConfirmationOpen(false);
+    if (meeting) {
+      try {
+        await meeting.leave();
+      } catch {
+        // The UI still returns to the join screen; a subsequent join can retry the session.
+      }
+    }
+    setJoined(false);
+    setMicEnabled(false);
+    setParticipants([]);
+    setMessages([]);
+    setDraft('');
+    setError('');
   };
 
   const toggleMicrophone = async () => {
@@ -129,11 +161,16 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
       <View style={styles.topBar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={[styles.backButton, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={joined ? 'Leave room options' : 'Go back'} onPress={() => joined ? setLeaveConfirmationOpen(true) : router.back()} style={[styles.backButton, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
           <ArrowLeft size={19} color={theme.textPrimary} />
         </Pressable>
         <Text numberOfLines={1} style={[styles.navTitle, { color: theme.textPrimary }]}>{title}</Text>
-        <View style={styles.topSpacer} />
+        {joined ? (
+          <Pressable accessibilityRole="button" onPress={() => setLeaveConfirmationOpen(true)} style={[styles.leaveButton, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+            <LogOut size={15} color={theme.textSecondary} />
+            <Text style={[styles.leaveButtonText, { color: theme.textSecondary }]}>Leave</Text>
+          </Pressable>
+        ) : <View style={styles.topSpacer} />}
       </View>
 
       {joined ? (
@@ -151,6 +188,28 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
             </Pressable>
           </View>
 
+          <View style={[styles.participantPanel, { backgroundColor: theme.bgSurface }]}>
+            <View style={styles.participantHeading}>
+              <Users size={16} color={Palette.primaryPurple} />
+              <Text style={[styles.participantTitle, { color: theme.textPrimary }]}>
+                {participants.length <= 1 ? 'You’re here' : `${participants.length} people here`}
+              </Text>
+            </View>
+            {participants.length <= 1 ? (
+              <Text style={[styles.participantNames, { color: theme.textMuted }]}>Waiting for others to join this space.</Text>
+            ) : (
+              <View style={styles.participantList}>
+                {participants.slice(0, 8).map((participant) => (
+                  <View key={participant.id} style={[styles.participantChip, { backgroundColor: theme.bgCanvas }]}>
+                    <View style={styles.participantDot} />
+                    <Text style={[styles.participantName, { color: theme.textSecondary }]}>{participant.name || 'Community guest'}</Text>
+                  </View>
+                ))}
+                {participants.length > 8 && <Text style={[styles.participantNames, { color: theme.textMuted }]}>+{participants.length - 8} more</Text>}
+              </View>
+            )}
+          </View>
+
           <View style={styles.chatHeading}>
             <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Room chat</Text>
             <Text style={[styles.expiry, { color: theme.textMuted }]}>Clears after 7 days</Text>
@@ -166,12 +225,24 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
                 <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No messages yet</Text>
                 <Text style={[styles.emptyBody, { color: theme.textMuted }]}>Start the conversation, or stay quiet and listen.</Text>
               </View>
-            ) : visibleMessages.map((message) => (
-              <View key={message.id} style={[styles.messageCard, { backgroundColor: theme.bgSurface }]}>
-                <Text style={[styles.messageAuthor, { color: Palette.primaryPurple }]}>{message.displayName || 'Community member'}</Text>
-                <Text style={[styles.messageText, { color: theme.textPrimary }]}>{message.message}</Text>
-              </View>
-            ))}
+            ) : visibleMessages.map((message) => {
+              const ownMessage = Boolean(meeting?.self.userId && message.userId === meeting.self.userId);
+              return (
+                <View key={message.id} style={[styles.messageRow, ownMessage ? styles.ownMessageRow : styles.otherMessageRow]}>
+                  <View style={[
+                    styles.messageCard,
+                    ownMessage ? styles.ownMessageCard : styles.otherMessageCard,
+                    { backgroundColor: ownMessage ? Palette.primaryPurple : theme.bgSurface },
+                  ]}>
+                    {!ownMessage && <Text style={[styles.messageAuthor, { color: Palette.primaryPurple }]}>{message.displayName || 'Community guest'}</Text>}
+                    <Text style={[styles.messageText, { color: ownMessage ? '#FFFFFF' : theme.textPrimary }]}>{message.message}</Text>
+                    <Text style={[styles.messageTime, { color: ownMessage ? '#FFFFFFB8' : theme.textMuted }]}>
+                      {new Date(message.timeMs ?? message.time.getTime()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
           </ScrollView>
           {!!error && <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>}
           <View style={[styles.composer, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
@@ -206,6 +277,26 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
           <Text style={[styles.privacyNote, { color: theme.textMuted }]}>Room messages are removed after 7 days.</Text>
         </View>
       )}
+
+      <Modal visible={leaveConfirmationOpen} transparent animationType="fade" onRequestClose={() => setLeaveConfirmationOpen(false)}>
+        <View style={styles.confirmBackdrop}>
+          <View style={[styles.confirmDialog, { backgroundColor: theme.bgSurface }]}>
+            <View style={styles.confirmTitleRow}>
+              <Text style={[styles.confirmTitle, { color: theme.textPrimary }]}>Leave this space?</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Cancel leaving" onPress={() => setLeaveConfirmationOpen(false)} style={styles.confirmClose}>
+                <X size={19} color={theme.textMuted} />
+              </Pressable>
+            </View>
+            <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>You’ll leave the audio room and return to its join screen. Your chat messages stay available for up to 7 days.</Text>
+            <Pressable accessibilityRole="button" onPress={() => void leaveRoom()} style={styles.confirmLeaveButton}>
+              <Text style={styles.confirmLeaveLabel}>Leave room</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setLeaveConfirmationOpen(false)} style={styles.confirmCancelButton}>
+              <Text style={[styles.confirmCancelLabel, { color: theme.textSecondary }]}>Stay in room</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -217,6 +308,8 @@ const styles = StyleSheet.create({
   backButton: { width: 42, height: 42, borderWidth: StyleSheet.hairlineWidth, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   navTitle: { flex: 1, fontSize: 17, fontWeight: '700' },
   topSpacer: { width: 42 },
+  leaveButton: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 13, paddingHorizontal: 11 },
+  leaveButtonText: { fontSize: 13, fontWeight: '700' },
   liveBar: { minHeight: 70, borderRadius: 16, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   liveInfo: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   liveDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#22C55E' },
@@ -226,6 +319,14 @@ const styles = StyleSheet.create({
   micButton: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
   micActive: { backgroundColor: Palette.primaryPurple },
   micMuted: { backgroundColor: '#FFFFFF12' },
+  participantPanel: { marginTop: 10, borderRadius: 14, padding: 12, gap: 8 },
+  participantHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  participantTitle: { fontSize: 13, fontWeight: '700' },
+  participantNames: { fontSize: 12, lineHeight: 17 },
+  participantList: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  participantChip: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 14, paddingHorizontal: 9 },
+  participantDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#22C55E' },
+  participantName: { fontSize: 11, fontWeight: '600' },
   chatHeading: { paddingTop: 20, paddingBottom: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   sectionTitle: { fontSize: 18, fontWeight: '700' },
   expiry: { fontSize: 11 },
@@ -233,9 +334,15 @@ const styles = StyleSheet.create({
   emptyChat: { flex: 1, minHeight: 180, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, gap: 7 },
   emptyTitle: { fontSize: 16, fontWeight: '600' },
   emptyBody: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  messageCard: { padding: 12, borderRadius: 14, gap: 5, alignSelf: 'flex-start', maxWidth: '94%' },
+  messageRow: { width: '100%', flexDirection: 'row' },
+  ownMessageRow: { justifyContent: 'flex-end' },
+  otherMessageRow: { justifyContent: 'flex-start' },
+  messageCard: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 15, gap: 4, maxWidth: '84%', minWidth: 70 },
+  ownMessageCard: { borderBottomRightRadius: 5 },
+  otherMessageCard: { borderBottomLeftRadius: 5 },
   messageAuthor: { fontSize: 11, fontWeight: '700' },
   messageText: { fontSize: 14, lineHeight: 20 },
+  messageTime: { fontSize: 10, alignSelf: 'flex-end' },
   composer: { minHeight: 52, maxHeight: 130, flexDirection: 'row', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingLeft: 14, paddingRight: 6, gap: 8 },
   messageInput: { flex: 1, maxHeight: 112, paddingVertical: 10, fontSize: 14 },
   sendButton: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.primaryPurple },
@@ -251,4 +358,14 @@ const styles = StyleSheet.create({
   joinButton: { width: '100%', height: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: Palette.primaryPurple, marginTop: 4 },
   joinButtonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   privacyNote: { maxWidth: 330, fontSize: 11.5, lineHeight: 17, textAlign: 'center' },
+  confirmBackdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: 26, backgroundColor: 'rgba(0, 0, 0, 0.58)' },
+  confirmDialog: { padding: 20, borderRadius: 18, gap: 13 },
+  confirmTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  confirmTitle: { flex: 1, fontSize: 19, fontWeight: '700' },
+  confirmClose: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17 },
+  confirmBody: { fontSize: 14, lineHeight: 21 },
+  confirmLeaveButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Palette.primaryPurple },
+  confirmLeaveLabel: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  confirmCancelButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center' },
+  confirmCancelLabel: { fontSize: 14, fontWeight: '600' },
 });
