@@ -28,7 +28,7 @@ export function LiquidGraph({ moodByDay }: { moodByDay: Record<string, string> }
             <View
               key={mood}
               style={{
-                backgroundColor: Palette.primaryTealSoft,
+                backgroundColor: Palette.primaryPurpleSoft,
                 borderRadius: 14,
                 paddingHorizontal: 10,
                 paddingVertical: 7,

@@ -2,15 +2,14 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
 export const Palette = {
-  // Cartwise Reference Primary Accent: Vibrant Royal Violet / Purple (#7C5CFC)
+  // Rewire's primary action color. Use red only for urgent SOS actions and errors.
   primaryPurple: '#7C5CFC',
-  primaryTeal: '#7C5CFC', // Alias used across screens for primary brand accent
-  primaryTealHover: '#6946F5',
-  primaryTealSoft: 'rgba(124, 92, 252, 0.11)',
-  primaryTealBorder: 'rgba(124, 92, 252, 0.28)',
+  primaryPurpleHover: '#6946F5',
+  primaryPurpleSoft: 'rgba(124, 92, 252, 0.11)',
+  primaryPurpleBorder: 'rgba(124, 92, 252, 0.28)',
   onPrimary: '#FFFFFF',
 
-  // Cartwise Reference Success / Discount Pill Green (#22C55E / #E8F8EE)
+  // Outcome and recovery-state color.
   accentSuccess: '#22C55E',
   accentSuccessSoft: 'rgba(34, 197, 94, 0.14)',
   accentSuccessBorder: 'rgba(34, 197, 94, 0.28)',
@@ -36,6 +35,9 @@ export const Palette = {
   accentIndigo: '#6366F1',
   accentIndigoSoft: 'rgba(99, 102, 241, 0.10)',
   accentIndigoBorder: 'rgba(99, 102, 241, 0.28)',
+  accentLink: '#2E78B7',
+  overlayScrim: 'rgba(0, 0, 0, 0.58)',
+  vaultOverlay: 'rgba(9, 9, 11, 0.96)',
 
   // Dark Mode (Obsidian & Soft Violet-Charcoal surfaces)
   dark: {
@@ -55,7 +57,7 @@ export const Palette = {
     textInverse: '#0D0D12',
   },
 
-  // Cartwise Reference Light Mode (Pure White Canvas + Soft #F7F7FA Cards)
+  // Light appearance: white canvas with quiet, tinted surfaces.
   light: {
     bgCanvas: '#FFFFFF',
     bgSurface: '#F7F7FA',

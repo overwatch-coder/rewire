@@ -4,15 +4,50 @@ module.exports = ({ config }) => {
     .map((architecture) => architecture.trim())
     .filter(Boolean);
 
-  if (!buildArchs?.length) {
-    return config;
-  }
+  const androidBuildProperties = {
+    android: {
+      extraProguardRules: [
+        '-keep class realtimekit.org.webrtc.** { *; }',
+        '-dontwarn org.chromium.build.BuildHooksAndroid',
+      ].join('\n'),
+      ...(buildArchs?.length ? { buildArchs } : {}),
+    },
+  };
 
   return {
     ...config,
+    ios: {
+      ...config.ios,
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        NSMicrophoneUsageDescription: 'Allow Rewire to use your microphone when you choose to speak in a community space.',
+      },
+    },
     plugins: [
       ...(config.plugins ?? []),
-      ['expo-build-properties', { android: { buildArchs } }],
+      './plugins/withRealtimeKitAndroid',
+      './plugins/withDisguiseIos',
+      [
+        '@cloudflare/realtimekit-react-native',
+        {
+          microphonePermission: 'Allow Rewire to use your microphone when you choose to speak in a community space.',
+          cameraPermission: false,
+          libraryPermission: false,
+        },
+      ],
+      '@cloudflare/react-native-webrtc',
+      [
+        'expo-audio',
+        {
+          microphonePermission: false,
+          recordAudioAndroid: false,
+          enableBackgroundPlayback: false,
+          enableBackgroundRecording: false,
+        },
+      ],
+      'expo-status-bar',
+      'expo-web-browser',
+      ['expo-build-properties', androidBuildProperties],
     ],
   };
 };

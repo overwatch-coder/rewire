@@ -277,7 +277,7 @@ export default function LogCalendarScreen() {
                         styles.dayCell,
                         {
                           backgroundColor: isLoggedWithoutSlip
-                            ? Palette.primaryTealSoft
+                            ? Palette.primaryPurpleSoft
                             : isSlip
                               ? Palette.accentDangerSoft
                               : theme.bgSurfaceSoft,
@@ -321,8 +321,6 @@ export default function LogCalendarScreen() {
         >
           <GlassCard
             borderRadius={20}
-            glowColor={isSelectedDaySlip ? Palette.accentDanger : Palette.primaryPurple}
-            glowOpacity={0.12}
             contentStyle={{ padding: 18 }}
           >
             <View style={styles.inspectTopRow}>

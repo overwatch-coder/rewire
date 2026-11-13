@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   TextInput,
   Pressable,
   StyleSheet,
+  Platform,
+  Alert,
+  Keyboard,
 } from 'react-native';
 import {
   ShieldCheck,
@@ -21,6 +24,7 @@ import {
   Folder,
   Sparkles,
 } from 'lucide-react-native';
+import Constants from 'expo-constants';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { VaultService, DisguiseIconKey, VaultState } from '@/services/vault';
 
@@ -30,7 +34,7 @@ export const DISGUISE_ICONS: {
   Icon: React.ComponentType<any>;
 }[] = [
   { key: 'CloudSun', label: 'Weather', Icon: CloudSun },
-  { key: 'Calculator', label: 'Calc', Icon: Calculator },
+  { key: 'Calculator', label: 'Calculator', Icon: Calculator },
   { key: 'FileText', label: 'Notes', Icon: FileText },
   { key: 'Calendar', label: 'Planner', Icon: Calendar },
   { key: 'BookOpen', label: 'Study', Icon: BookOpen },
@@ -85,9 +89,43 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
   const savedCustomIcon = vaultState?.customDisguiseIcon ?? 'CloudSun';
 
   const [nameDraft, setNameDraft] = useState(savedCustomName);
+  const nameDraftRef = useRef(savedCustomName);
+  const editingName = useRef(false);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runningInExpoGo = Constants.expoGoConfig != null;
+
+  const persistDisguise = (patch: Partial<VaultState>) => {
+    const nextSave = saveQueue.current.then(() => VaultService.saveState(patch));
+    saveQueue.current = nextSave.catch(() => undefined);
+    return nextSave;
+  };
+
+  const setIOSHomeIcon = async (iconName: string) => {
+    if (Platform.OS !== 'ios') return;
+    if (runningInExpoGo) {
+      Alert.alert(
+        'Home-screen icon unavailable',
+        'Expo Go cannot change the installed app icon. Install a Rewire development build to use this feature.'
+      );
+      return;
+    }
+    try {
+      const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
+      const changed = await LauncherDisguise.setAppIcon(iconName);
+      if (!changed) {
+        Alert.alert('Home-screen icon unavailable', 'Install a Rewire iOS build that includes the selected icon to change the Home Screen image.');
+      }
+    } catch {
+      Alert.alert('Home-screen icon could not change', 'Install the latest Rewire iOS build, then try selecting the icon again.');
+    }
+  };
 
   useEffect(() => {
-    setNameDraft(savedCustomName);
+    if (!editingName.current) {
+      nameDraftRef.current = savedCustomName;
+      setNameDraft(savedCustomName);
+    }
   }, [savedCustomName]);
 
   const activeInfo = getActiveDisguiseInfo(vaultState);
@@ -97,24 +135,83 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
     mode: 'Rewire' | 'Calculator' | 'Notes' | 'Custom'
   ) => {
     await VaultService.triggerLightHaptic();
-    await VaultService.saveState({ decoyIcon: mode });
+    await persistDisguise({ decoyIcon: mode });
+    const iconName = mode === 'Calculator'
+      ? 'Calculator'
+      : mode === 'Notes'
+        ? 'FileText'
+        : mode === 'Custom'
+          ? savedCustomIcon
+          : 'Rewire';
+    await setIOSHomeIcon(iconName);
   };
 
-  const handleCustomNameChange = async (text: string) => {
+  const handleCustomNameChange = (text: string) => {
+    nameDraftRef.current = text;
     setNameDraft(text);
-    await VaultService.saveState({
+    if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
+    draftSaveTimer.current = setTimeout(() => {
+      const name = nameDraftRef.current.trim();
+      if (name) void persistDisguise({ decoyIcon: 'Custom', customDisguiseName: name });
+    }, 500);
+  };
+
+  const handleCustomNameCommit = async () => {
+    editingName.current = false;
+    if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
+    draftSaveTimer.current = null;
+    const name = nameDraftRef.current.trim() || savedCustomName || 'Weather';
+    nameDraftRef.current = name;
+    setNameDraft(name);
+    await persistDisguise({
       decoyIcon: 'Custom',
-      customDisguiseName: text,
+      customDisguiseName: name,
     });
   };
 
   const handleSelectCustomIcon = async (iconKey: DisguiseIconKey) => {
     await VaultService.triggerLightHaptic();
-    await VaultService.saveState({
+    if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
+    draftSaveTimer.current = null;
+    const iconLabel = DISGUISE_ICONS.find((item) => item.key === iconKey)?.label ?? 'Weather';
+    nameDraftRef.current = iconLabel;
+    setNameDraft(iconLabel);
+    await persistDisguise({
       decoyIcon: 'Custom',
       customDisguiseIcon: iconKey,
-      customDisguiseName: nameDraft.trim() || 'Weather',
+      customDisguiseName: iconLabel,
     });
+    setNameDraft(iconLabel);
+    await setIOSHomeIcon(iconKey);
+  };
+
+  const handleAddShortcut = async () => {
+    if (runningInExpoGo) {
+      Alert.alert(
+        'Shortcut unavailable',
+        'Expo Go cannot create Rewire shortcuts. Install a Rewire Android build to use this feature.'
+      );
+      return;
+    }
+    const iconName = activeDecoy === 'Calculator'
+      ? 'Calculator'
+      : activeDecoy === 'Notes'
+        ? 'FileText'
+        : activeDecoy === 'Custom'
+          ? savedCustomIcon
+          : 'ShieldCheck';
+    try {
+      const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
+      const requested = LauncherDisguise.requestPinShortcut(activeInfo.name, iconName);
+      Alert.alert(
+        requested ? 'Shortcut request sent' : 'Home-screen shortcut unavailable',
+        requested
+          ? 'Confirm the Android prompt to add this shortcut. If you want only the disguise on your home screen, remove the original Rewire shortcut afterward. Rewire remains in your app drawer.'
+          : 'This launcher does not support pinned shortcuts, or this Android version is too old.'
+      );
+    } catch {
+      Alert.alert('Shortcut unavailable', 'Build and install the Android app again to enable home-screen disguise shortcuts.');
+    }
   };
 
   return (
@@ -149,24 +246,24 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                   styles.presetBtn,
                   {
                     backgroundColor: active
-                      ? Palette.primaryTealSoft
+                      ? Palette.primaryPurpleSoft
                       : theme.bgSurfaceRaised,
                     borderColor: active
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.borderSubtle,
                   },
                 ]}
               >
                 <IconComp
                   size={16}
-                  color={active ? Palette.primaryTeal : theme.textSecondary}
+                  color={active ? Palette.primaryPurple : theme.textSecondary}
                   strokeWidth={2}
                 />
                 <Text
                   style={[
                     styles.presetBtnText,
                     {
-                      color: active ? Palette.primaryTeal : theme.textPrimary,
+                      color: active ? Palette.primaryPurple : theme.textPrimary,
                     },
                   ]}
                 >
@@ -199,17 +296,17 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                   styles.presetBtn,
                   {
                     backgroundColor: active
-                      ? Palette.primaryTealSoft
+                      ? Palette.primaryPurpleSoft
                       : theme.bgSurfaceRaised,
                     borderColor: active
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.borderSubtle,
                   },
                 ]}
               >
                 <IconComp
                   size={16}
-                  color={active ? Palette.primaryTeal : theme.textSecondary}
+                  color={active ? Palette.primaryPurple : theme.textSecondary}
                   strokeWidth={2}
                 />
                 <Text
@@ -217,7 +314,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                   style={[
                     styles.presetBtnText,
                     {
-                      color: active ? Palette.primaryTeal : theme.textPrimary,
+                      color: active ? Palette.primaryPurple : theme.textPrimary,
                     },
                   ]}
                 >
@@ -237,7 +334,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
             backgroundColor: theme.bgSurfaceRaised,
             borderColor:
               activeDecoy === 'Custom'
-                ? Palette.primaryTealBorder
+                ? Palette.primaryPurpleBorder
                 : theme.borderSubtle,
           },
         ]}
@@ -249,11 +346,14 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
           <TextInput
             value={nameDraft}
             onChangeText={handleCustomNameChange}
+            onBlur={handleCustomNameCommit}
             onFocus={() => {
+              editingName.current = true;
               if (activeDecoy !== 'Custom') {
-                VaultService.saveState({ decoyIcon: 'Custom' });
+                persistDisguise({ decoyIcon: 'Custom' });
               }
             }}
+            onSubmitEditing={() => Keyboard.dismiss()}
             placeholder="e.g. Weather, Habit Log, Finance, Study..."
             placeholderTextColor={theme.textMuted}
             maxLength={28}
@@ -266,7 +366,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                 backgroundColor: theme.bgSurface,
                 borderColor:
                   activeDecoy === 'Custom'
-                    ? Palette.primaryTeal
+                    ? Palette.primaryPurple
                     : theme.borderSubtle,
                 color: theme.textPrimary,
               },
@@ -294,10 +394,10 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                         styles.iconChoiceBtn,
                         {
                           backgroundColor: isSelected
-                            ? Palette.primaryTealSoft
+                            ? Palette.primaryPurpleSoft
                             : theme.bgSurface,
                           borderColor: isSelected
-                            ? Palette.primaryTeal
+                            ? Palette.primaryPurple
                             : theme.borderSubtle,
                         },
                       ]}
@@ -306,7 +406,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                         size={17}
                         color={
                           isSelected
-                            ? Palette.primaryTeal
+                            ? Palette.primaryPurple
                             : theme.textSecondary
                         }
                         strokeWidth={2}
@@ -317,7 +417,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
                           styles.iconChoiceLabel,
                           {
                             color: isSelected
-                              ? Palette.primaryTeal
+                              ? Palette.primaryPurple
                               : theme.textSecondary,
                           },
                         ]}
@@ -331,6 +431,15 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
             ))}
           </View>
         </View>
+
+        {Platform.OS === 'android' && activeDecoy !== 'Rewire' && (
+          <Pressable accessibilityRole="button" onPress={handleAddShortcut} style={styles.shortcutButton}>
+            <Text style={styles.shortcutButtonText}>Add {activeInfo.name} to home screen</Text>
+          </Pressable>
+        )}
+        {Platform.OS === 'ios' && activeDecoy !== 'Rewire' && (
+          <Text style={[styles.platformNote, { color: theme.textMuted }]}>The selected built-in icon is used on your iPhone Home Screen. iOS keeps the installed app name as Rewire; custom names apply inside the app.</Text>
+        )}
       </View>
     </View>
   );
@@ -419,6 +528,23 @@ const styles = StyleSheet.create({
   iconChoiceLabel: {
     fontSize: 10.5,
     fontWeight: '600',
+  },
+  shortcutButton: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: Palette.primaryPurple,
+  },
+  shortcutButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  platformNote: {
+    fontSize: 11.5,
+    lineHeight: 16,
   },
 });
 

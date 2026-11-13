@@ -34,8 +34,7 @@ Then paste the ID in `cloudflare-worker/wrangler.toml`.
 ```bash
 npm run worker:deploy
 ```
-Cloudflare will give you a live production URL:
-`https://rewire-community-api.<your-subdomain>.workers.dev`
+Cloudflare will expose the Worker at the configured custom domain, `https://api.overwatchinc.me`. The `workers.dev` hostname remains enabled during the mobile app transition for older installed builds.
 
-4. Paste this URL in `resolve-mobile/services/communityApi.ts` as `API_BASE_URL`.
+4. The app API base URL is configured in `resolve-mobile/services/communityApi.ts`.
 

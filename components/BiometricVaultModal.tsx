@@ -146,7 +146,7 @@ export function BiometricVaultModal() {
       <View
         style={[
           styles.backdrop,
-          { backgroundColor: 'rgba(9, 9, 11, 0.96)' },
+          { backgroundColor: Palette.vaultOverlay },
         ]}
       >
         <Animated.View
@@ -158,13 +158,13 @@ export function BiometricVaultModal() {
             style={[
               styles.securityPill,
               {
-                backgroundColor: Palette.primaryTealSoft,
-                borderColor: Palette.primaryTealBorder,
+                backgroundColor: Palette.primaryPurpleSoft,
+                borderColor: Palette.primaryPurpleBorder,
               },
             ]}
           >
-            <Lock size={13} color={Palette.primaryTeal} strokeWidth={2.3} />
-            <Text style={[styles.securityPillText, { color: Palette.primaryTeal }]}>
+            <Lock size={13} color={Palette.primaryPurple} strokeWidth={2.3} />
+            <Text style={[styles.securityPillText, { color: Palette.primaryPurple }]}>
               Encrypted On-Device Vault Locked
             </Text>
           </View>
@@ -177,10 +177,10 @@ export function BiometricVaultModal() {
                   styles.scannerHalo,
                   {
                     borderColor: unlocked
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : scanning
                         ? Palette.accentGold
-                        : Palette.primaryTeal,
+                        : Palette.primaryPurple,
                   },
                   haloStyle,
                 ]}
@@ -192,13 +192,13 @@ export function BiometricVaultModal() {
                     styles.scannerCircle,
                     {
                       backgroundColor: unlocked
-                        ? Palette.primaryTeal
+                        ? Palette.primaryPurple
                         : theme.bgSurface,
                       borderColor: unlocked
-                        ? Palette.primaryTeal
+                        ? Palette.primaryPurple
                         : scanning
                           ? Palette.accentGold
-                          : Palette.primaryTeal,
+                          : Palette.primaryPurple,
                     },
                     scannerBtnStyle,
                   ]}
@@ -209,7 +209,7 @@ export function BiometricVaultModal() {
                     <Fingerprint
                       size={38}
                       color={
-                        scanning ? Palette.accentGold : Palette.primaryTeal
+                        scanning ? Palette.accentGold : Palette.primaryPurple
                       }
                       strokeWidth={1.9}
                     />
@@ -286,7 +286,7 @@ export function BiometricVaultModal() {
               <View style={styles.settingLeft}>
                 <ShieldCheck
                   size={18}
-                  color={Palette.primaryTeal}
+                  color={Palette.primaryPurple}
                   strokeWidth={2}
                 />
                 <View style={{ flex: 1, gap: 2 }}>
@@ -308,10 +308,10 @@ export function BiometricVaultModal() {
                   styles.checkBadge,
                   {
                     backgroundColor: bioEnabled
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : 'transparent',
                     borderColor: bioEnabled
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.borderStrong,
                   },
                 ]}
@@ -345,10 +345,10 @@ export function BiometricVaultModal() {
                         styles.decoyChip,
                         {
                           backgroundColor: active
-                            ? Palette.primaryTealSoft
+                            ? Palette.primaryPurpleSoft
                             : theme.bgSurfaceRaised,
                           borderColor: active
-                            ? Palette.primaryTeal
+                            ? Palette.primaryPurple
                             : theme.borderSubtle,
                         },
                       ]}
@@ -356,7 +356,7 @@ export function BiometricVaultModal() {
                       <IconComp
                         size={16}
                         color={
-                          active ? Palette.primaryTeal : theme.textSecondary
+                          active ? Palette.primaryPurple : theme.textSecondary
                         }
                         strokeWidth={2}
                       />
@@ -365,7 +365,7 @@ export function BiometricVaultModal() {
                           styles.decoyChipLabel,
                           {
                             color: active
-                              ? Palette.primaryTeal
+                              ? Palette.primaryPurple
                               : theme.textSecondary,
                           },
                         ]}

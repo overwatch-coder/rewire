@@ -13,15 +13,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Check,
-  Sparkles,
-  ShieldCheck,
-  Moon,
-  Heart,
-  Zap,
-  Compass,
-  Clock,
-  Smartphone,
-  Award,
   Lock,
 } from 'lucide-react-native';
 import Animated, {
@@ -44,43 +35,31 @@ const GOALS = [
     id: 'Mental Clarity',
     title: 'Mental Clarity',
     desc: 'Build routines that support the focus you want',
-    tag: 'Focus',
-    Icon: Sparkles,
   },
   {
     id: 'Self-Respect',
     title: 'Self-Respect',
     desc: 'Keep promises to yourself',
-    tag: 'Integrity',
-    Icon: ShieldCheck,
   },
   {
     id: 'Bedtime Peace',
     title: 'Bedtime Peace',
     desc: 'Sleep without phone scrolling',
-    tag: 'Rest',
-    Icon: Moon,
   },
   {
     id: 'Real Connection',
     title: 'Real Presence',
     desc: 'Calm attention around others',
-    tag: 'Connection',
-    Icon: Heart,
   },
   {
     id: 'Physical Energy',
     title: 'Physical Drive',
     desc: 'Make space for activities that feel energizing',
-    tag: 'Vitality',
-    Icon: Zap,
   },
   {
     id: 'Inner Calm',
     title: 'Inner Composure',
     desc: 'Steady under work stress',
-    tag: 'Balance',
-    Icon: Compass,
   },
 ];
 
@@ -90,36 +69,32 @@ const TRIGGERS = [
     title: 'Late Night in Bed',
     window: '11 PM – 2 AM',
     desc: 'Alone in a dark room with phone within reach',
-    shieldTitle: '10:30 PM Bedroom Curfew',
-    shieldRule: 'Charge phone outside the bedroom overnight',
-    Icon: Moon,
+    supportTitle: '10:30 PM Bedroom Curfew',
+    supportAction: 'Charge phone outside the bedroom overnight',
   },
   {
     id: 'Boredom Shield',
     title: 'Unstructured Downtime',
     window: 'Weekends',
     desc: 'Home alone with no structured plan',
-    shieldTitle: '5-Minute Physical Reset',
-    shieldRule: 'Step outside for a walk or 20 pushups when restless',
-    Icon: Clock,
+    supportTitle: '5-Minute Physical Reset',
+    supportAction: 'Step outside for a walk or 20 pushups when restless',
   },
   {
     id: 'Stress SOS',
     title: 'Work & Study Burnout',
     window: 'Evenings',
     desc: 'Turning to a screen when work or study feels stressful',
-    shieldTitle: 'Pause and breathe',
-    shieldRule: 'Try a few guided breathing cycles before choosing what to do next',
-    Icon: Zap,
+    supportTitle: 'Pause and breathe',
+    supportAction: 'Try a few guided breathing cycles before choosing what to do next',
   },
   {
     id: 'Feed Boundary',
     title: 'Algorithmic Video Feeds',
     window: 'Anytime',
     desc: 'Short-form feeds triggering automatic loops',
-    shieldTitle: 'Evening Feed Cutoff',
-    shieldRule: 'Close short-form social feeds after 8:00 PM',
-    Icon: Smartphone,
+    supportTitle: 'Evening Feed Cutoff',
+    supportAction: 'Close short-form social feeds after 8:00 PM',
   },
 ];
 
@@ -172,7 +147,7 @@ function AnimatedSegment({
       <Animated.View
         style={[
           styles.segmentFill,
-          { backgroundColor: Palette.primaryTeal },
+          { backgroundColor: Palette.primaryPurple },
           fillStyle,
         ]}
       />
@@ -185,107 +160,47 @@ function GoalBentoTile({
   active,
   onPress,
   theme,
-  tileWidth,
 }: {
   item: (typeof GOALS)[number];
   active: boolean;
   onPress: () => void;
   theme: any;
-  tileWidth: number;
 }) {
-  const scale = useSharedValue(1);
-  const IconComp = item.Icon;
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
   return (
-    <Animated.View style={[{ width: tileWidth, flexShrink: 0 }, animStyle]}>
-      <Pressable
-        onPressIn={() => {
-          scale.value = withSpring(0.96, { damping: 16, stiffness: 300 });
-        }}
-        onPressOut={() => {
-          scale.value = withSpring(1, { damping: 14, stiffness: 240 });
-        }}
-        onPress={onPress}
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: active }}
+      onPress={onPress}
+      style={[
+        styles.goalRow,
+        { backgroundColor: active ? theme.bgSurfaceRaised : 'transparent' },
+      ]}
+    >
+      <View style={styles.goalText}>
+        <Text
+          style={[
+            styles.goalTitle,
+            { color: theme.textPrimary, fontWeight: active ? '700' : '600' },
+          ]}
+        >
+          {item.title}
+        </Text>
+        <Text style={[styles.goalDescription, { color: theme.textSecondary }]}>
+          {item.desc}
+        </Text>
+      </View>
+      <View
         style={[
-          styles.bentoCard,
+          styles.goalCheck,
           {
-            backgroundColor: active
-              ? 'rgba(124, 92, 252, 0.12)'
-              : theme.bgSurfaceSoft || '#F7F7FA',
-            borderColor: active
-              ? Palette.primaryPurple
-              : theme.borderMedium || '#DFDDE8',
+            backgroundColor: active ? Palette.primaryPurple : 'transparent',
+            borderColor: active ? Palette.primaryPurple : theme.borderStrong,
           },
         ]}
       >
-        <View style={styles.bentoTopRow}>
-          <View
-            style={[
-              styles.tileTag,
-              {
-                backgroundColor: active
-                  ? Palette.primaryPurple
-                  : theme.bgSurfaceRaised,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.tileTagText,
-                { color: active ? '#FFFFFF' : theme.textMuted },
-              ]}
-            >
-              {item.tag}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.bentoCheck,
-              {
-                backgroundColor: active ? Palette.primaryPurple : 'transparent',
-                borderColor: active
-                  ? Palette.primaryPurple
-                  : theme.borderStrong,
-              },
-            ]}
-          >
-            {active && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
-          </View>
-        </View>
-
-        <View style={styles.tileBody}>
-          <IconComp
-            size={24}
-            color={active ? Palette.primaryPurple : theme.textSecondary}
-            strokeWidth={2.1}
-          />
-          <View style={styles.tileTextWrap}>
-            <Text
-              style={[
-                styles.bentoTitle,
-                {
-                  color: theme.textPrimary,
-                  fontWeight: active ? '700' : '600',
-                },
-              ]}
-            >
-              {item.title}
-            </Text>
-            <Text
-              style={[styles.bentoDesc, { color: theme.textSecondary }]}
-              numberOfLines={2}
-            >
-              {item.desc}
-            </Text>
-          </View>
-        </View>
-      </Pressable>
-    </Animated.View>
+        {active && <Check size={13} color="#FFFFFF" strokeWidth={2.8} />}
+      </View>
+    </Pressable>
   );
 }
 
@@ -297,7 +212,6 @@ export default function PersonalSetupScreen() {
   const { theme } = useResolveTheme();
   const { width: rawWidth } = useWindowDimensions();
   const width = rawWidth > 100 ? rawWidth : 393;
-  const tileWidth = Math.floor((width - 44 - 12) / 2);
   const pagerRef = useRef<Animated.ScrollView>(null);
 
   const [step, setStep] = useState<1 | 2 | 3>(initialStep);
@@ -446,14 +360,7 @@ export default function PersonalSetupScreen() {
     transform: [{ scale: btnScale.value }],
   }));
 
-  const momentumStatus =
-    selectedGoals.length >= 4
-      ? 'Unbreakable Foundation'
-      : selectedGoals.length >= 2
-        ? 'Resilient Stance Armed'
-        : 'Building Momentum';
-
-  const activeShields = TRIGGERS.filter((t) => selectedTriggers.includes(t.id));
+  const activeSupports = TRIGGERS.filter((t) => selectedTriggers.includes(t.id));
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bgCanvas }]}>
@@ -514,14 +421,14 @@ export default function PersonalSetupScreen() {
           <View style={styles.section}>
             <View style={styles.headingGroup}>
               <Text style={[styles.title, { color: theme.textPrimary }]}>
-                Build Your Armor.
+                Choose what you want to work toward
               </Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                Tap each recovery anchor you want armed on your dashboard.
+                Select the recovery goals you want on your dashboard.
               </Text>
             </View>
 
-            {/* 2x3 Bento Grid */}
+            {/* Simple list: one selection control, no nested tile decorations. */}
             <View style={styles.bentoGrid}>
               {GOALS.map((g) => (
                 <GoalBentoTile
@@ -530,30 +437,19 @@ export default function PersonalSetupScreen() {
                   active={selectedGoals.includes(g.id)}
                   onPress={() => toggleGoal(g.id)}
                   theme={theme}
-                  tileWidth={tileWidth}
                 />
               ))}
             </View>
 
-            {/* Live Momentum Meter */}
-            <View
-              style={[
-                styles.momentumCard,
-                {
-                  backgroundColor: theme.bgSurface,
-                  borderColor: theme.borderSubtle,
-                },
-              ]}
-            >
+            <View style={styles.momentumCard}>
               <View style={styles.momentumTopRow}>
                 <Text style={[styles.momentumCount, { color: theme.textPrimary }]}>
-                  {selectedGoals.length}{' '}
-                  {selectedGoals.length === 1 ? 'Anchor' : 'Anchors'} Locked
+                  {selectedGoals.length} {selectedGoals.length === 1 ? 'goal' : 'goals'} selected
                 </Text>
                 <Text
-                  style={[styles.momentumLabel, { color: Palette.primaryPurple }]}
+                  style={[styles.momentumLabel, { color: theme.textMuted }]}
                 >
-                  {momentumStatus}
+                  You can change these later
                 </Text>
               </View>
               <View
@@ -588,7 +484,7 @@ export default function PersonalSetupScreen() {
                 When are urges strongest?
               </Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                Select your vulnerable windows so Rewire can arm automatic safeguards.
+                Select situations where a planned routine could make the next step easier.
               </Text>
             </View>
 
@@ -596,40 +492,24 @@ export default function PersonalSetupScreen() {
             <View style={styles.triggerList}>
               {TRIGGERS.map((t) => {
                 const active = selectedTriggers.includes(t.id);
-                const IconComp = t.Icon;
                 return (
                   <Pressable
                     key={t.id}
                     onPress={() => toggleTrigger(t.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: active }}
                     style={[
                       styles.triggerCard,
                       {
                         backgroundColor: active
-                          ? Palette.primaryTealSoft
+                          ? theme.bgSurfaceRaised
                           : theme.bgSurface,
                         borderColor: active
-                          ? Palette.primaryTeal
+                          ? Palette.primaryPurple
                           : theme.borderSubtle,
                       },
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.triggerIconBox,
-                        {
-                          backgroundColor: active
-                            ? Palette.primaryTeal
-                            : theme.bgSurfaceRaised,
-                        },
-                      ]}
-                    >
-                      <IconComp
-                        size={18}
-                        color={active ? '#FFFFFF' : theme.textSecondary}
-                        strokeWidth={2.1}
-                      />
-                    </View>
-
                     <View style={{ flex: 1, gap: 2 }}>
                       <View style={styles.triggerTitleRow}>
                         <Text
@@ -640,27 +520,6 @@ export default function PersonalSetupScreen() {
                         >
                           {t.title}
                         </Text>
-                        <View
-                          style={[
-                            styles.windowBadge,
-                            {
-                              backgroundColor: active
-                                ? Palette.primaryTeal
-                                : theme.bgSurfaceRaised,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.windowBadgeText,
-                              {
-                                color: active ? '#FFFFFF' : theme.textMuted,
-                              },
-                            ]}
-                          >
-                            {t.window}
-                          </Text>
-                        </View>
                       </View>
                       <Text
                         style={[
@@ -668,78 +527,42 @@ export default function PersonalSetupScreen() {
                           { color: theme.textSecondary },
                         ]}
                       >
-                        {t.desc}
+                        {t.window} · {t.desc}
                       </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.goalCheck,
+                        {
+                          backgroundColor: active ? Palette.primaryPurple : 'transparent',
+                          borderColor: active ? Palette.primaryPurple : theme.borderStrong,
+                        },
+                      ]}
+                    >
+                      {active && <Check size={13} color="#FFFFFF" strokeWidth={2.8} />}
                     </View>
                   </Pressable>
                 );
               })}
             </View>
 
-            {/* Auto-Generated Defense Plan */}
             <Animated.View
               layout={LinearTransition.springify().damping(18).stiffness(200)}
-              style={[
-                styles.defensePanel,
-                {
-                  backgroundColor: theme.bgSurface,
-                  borderColor: Palette.primaryTealBorder,
-                },
-              ]}
+              style={styles.supportPlan}
             >
-              <View style={styles.defenseHeader}>
-                <View style={styles.defenseTitleRow}>
-                  <ShieldCheck
-                    size={16}
-                    color={Palette.primaryTeal}
-                    strokeWidth={2.2}
-                  />
-                  <Text
-                    style={[
-                      styles.defenseTitle,
-                      { color: Palette.primaryTeal },
-                    ]}
-                  >
-                    Tailored Defense Plan
-                  </Text>
+              <Text style={[styles.supportPlanTitle, { color: theme.textPrimary }]}>Your support plan</Text>
+              {activeSupports.map((s, index) => (
+                <View
+                  key={s.id}
+                  style={[
+                    styles.supportPlanRow,
+                    index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.borderSubtle },
+                  ]}
+                >
+                  <Text style={[styles.defenseTitle, { color: theme.textPrimary }]}>{s.supportTitle}</Text>
+                  <Text style={[styles.defenseItemText, { color: theme.textSecondary }]}>{s.supportAction}</Text>
                 </View>
-                <Text style={[styles.defenseCount, { color: theme.textMuted }]}>
-                  {activeShields.length}{' '}
-                  {activeShields.length === 1 ? 'Shield' : 'Shields'} Armed
-                </Text>
-              </View>
-
-              <View style={styles.defenseItems}>
-                {activeShields.map((s) => (
-                  <Animated.View
-                    key={s.id}
-                    entering={FadeInDown.duration(200)}
-                    style={[
-                      styles.defenseItem,
-                      { backgroundColor: theme.bgSurfaceRaised },
-                    ]}
-                  >
-                    <Check
-                      size={14}
-                      color={Palette.primaryTeal}
-                      strokeWidth={2.6}
-                    />
-                    <Text
-                      style={[
-                        styles.defenseItemText,
-                        { color: theme.textPrimary },
-                      ]}
-                    >
-                      <Text style={{ fontWeight: '700' }}>
-                        {s.shieldTitle}:{' '}
-                      </Text>
-                      <Text style={{ color: theme.textSecondary }}>
-                        {s.shieldRule}
-                      </Text>
-                    </Text>
-                  </Animated.View>
-                ))}
-              </View>
+              ))}
             </Animated.View>
           </View>
         </ScrollView>
@@ -769,6 +592,8 @@ export default function PersonalSetupScreen() {
                 return (
                   <Pressable
                     key={m.days}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
                     onPress={() => {
                       VaultService.triggerLightHaptic();
                       setSelectedMilestone(m.days);
@@ -777,19 +602,11 @@ export default function PersonalSetupScreen() {
                       styles.milestoneColCard,
                       {
                         backgroundColor: active
-                          ? Palette.primaryTealSoft
+                          ? Palette.primaryPurpleSoft
                           : theme.bgSurface,
-                        borderColor: active
-                          ? Palette.primaryTeal
-                          : theme.borderSubtle,
                       },
                     ]}
                   >
-                    <Award
-                      size={18}
-                      color={active ? Palette.primaryTeal : theme.textMuted}
-                      strokeWidth={2.1}
-                    />
                     <Text
                       style={[
                         styles.milestoneDaysNum,
@@ -803,7 +620,7 @@ export default function PersonalSetupScreen() {
                         styles.milestoneTierName,
                         {
                           color: active
-                            ? Palette.primaryTeal
+                            ? Palette.primaryPurple
                             : theme.textSecondary,
                         },
                       ]}
@@ -815,122 +632,9 @@ export default function PersonalSetupScreen() {
               })}
             </View>
 
-            {/* Interactive Journey Timeline Preview */}
-            <View
-              style={[
-                styles.timelineCard,
-                {
-                  backgroundColor: theme.bgSurface,
-                  borderColor: theme.borderSubtle,
-                },
-              ]}
-            >
-              <View style={styles.timelineTopRow}>
-                <Text
-                  style={[styles.timelineHeading, { color: theme.textPrimary }]}
-                >
-                  Recovery Horizon
-                </Text>
-                <Text
-                  style={[
-                    styles.timelineTargetTag,
-                    { color: Palette.primaryTeal },
-                  ]}
-                >
-                  Target: {selectedMilestone} Clean Days
-                </Text>
-              </View>
-
-              <View style={styles.timelineTrackWrap}>
-                <View
-                  style={[
-                    styles.timelineLine,
-                    { backgroundColor: theme.borderStrong },
-                  ]}
-                />
-                <View style={styles.timelineNodesRow}>
-                  <View style={styles.timelineNodeCol}>
-                    <View
-                      style={[
-                        styles.timelineDot,
-                        {
-                          backgroundColor: Palette.primaryTeal,
-                          borderColor: Palette.primaryTeal,
-                        },
-                      ]}
-                    >
-                      <Text style={styles.timelineDotTextActive}>1</Text>
-                    </View>
-                    <Text
-                      style={[styles.timelineCaption, { color: theme.textPrimary }]}
-                    >
-                      Day 1
-                    </Text>
-                  </View>
-
-                  <View style={styles.timelineNodeCol}>
-                    <View
-                      style={[
-                        styles.timelineDot,
-                        {
-                          backgroundColor: theme.bgSurfaceRaised,
-                          borderColor: theme.borderStrong,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.timelineDotText,
-                          { color: theme.textSecondary },
-                        ]}
-                      >
-                        3
-                      </Text>
-                    </View>
-                    <Text
-                      style={[styles.timelineCaption, { color: theme.textMuted }]}
-                    >
-                      Check-in
-                    </Text>
-                  </View>
-
-                  <View style={styles.timelineNodeCol}>
-                    <View
-                      style={[
-                        styles.timelineDot,
-                        {
-                          backgroundColor: Palette.primaryTealSoft,
-                          borderColor: Palette.primaryTeal,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.timelineDotText,
-                          { color: Palette.primaryTeal },
-                        ]}
-                      >
-                        {selectedMilestone}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.timelineCaption,
-                        { color: Palette.primaryTeal },
-                      ]}
-                    >
-                      Milestone
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              <Text
-                style={[styles.timelineDesc, { color: theme.textSecondary }]}
-              >
-                {MILESTONES.find((m) => m.days === selectedMilestone)?.desc}
-              </Text>
-            </View>
+            <Text style={[styles.milestoneDescription, { color: theme.textSecondary }]}>
+              {MILESTONES.find((m) => m.days === selectedMilestone)?.desc}
+            </Text>
 
             {/* Bedroom Curfew Toggle */}
             <Pressable
@@ -938,6 +642,8 @@ export default function PersonalSetupScreen() {
                 await VaultService.triggerLightHaptic();
                 setCurfewEnabled(!curfewEnabled);
               }}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: curfewEnabled }}
               style={[
                 styles.curfewCard,
                 {
@@ -946,15 +652,6 @@ export default function PersonalSetupScreen() {
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.curfewIconWrap,
-                  { backgroundColor: Palette.primaryTealSoft },
-                ]}
-              >
-                <Moon size={19} color={Palette.primaryTeal} strokeWidth={2} />
-              </View>
-
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[styles.curfewTitle, { color: theme.textPrimary }]}>
                   10:30 PM Bedroom Curfew
@@ -971,10 +668,10 @@ export default function PersonalSetupScreen() {
                   styles.checkCircle,
                   {
                     backgroundColor: curfewEnabled
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : 'transparent',
                     borderColor: curfewEnabled
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.borderStrong,
                   },
                 ]}
@@ -988,7 +685,7 @@ export default function PersonalSetupScreen() {
         </ScrollView>
       </Animated.ScrollView>
 
-      {/* Bottom Action (Vibrant Royal Purple Button like Cartwise Screen 3) */}
+      {/* Keep the next step fixed above the system navigation area. */}
       <View style={styles.footer}>
         <Animated.View style={[styles.btnWrapper, animatedBtnStyle]}>
           <Pressable
@@ -1090,68 +787,40 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   bentoGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 12,
+    gap: 4,
   },
-  bentoCellWrap: {
-    // Width set dynamically via tileWidth
-  },
-  bentoCard: {
-    borderRadius: 20,
-    borderWidth: 1.5,
-    padding: 14,
-    minHeight: 132,
-    justifyContent: 'space-between',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 3,
-  },
-  bentoTopRow: {
+  goalRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 16,
+    minHeight: 76,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
-  tileTag: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
+  goalText: {
+    flex: 1,
+    gap: 3,
   },
-  tileTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  tileBody: {
-    gap: 8,
-  },
-  tileTextWrap: {
-    gap: 2,
-  },
-  bentoCheck: {
-    width: 20,
-    height: 20,
+  goalCheck: {
+    width: 22,
+    height: 22,
     borderRadius: 10,
-    borderWidth: 1.5,
+    borderWidth: 1.4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bentoTitle: {
-    fontSize: 14,
-    letterSpacing: -0.2,
+  goalTitle: {
+    fontSize: 15,
   },
-  bentoDesc: {
-    fontSize: 12,
-    lineHeight: 16,
+  goalDescription: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   momentumCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    gap: 8,
+    paddingHorizontal: 2,
+    paddingTop: 2,
+    gap: 7,
   },
   momentumTopRow: {
     flexDirection: 'row',
@@ -1183,15 +852,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 14,
-    borderRadius: 15,
-    borderWidth: 1.5,
-  },
-  triggerIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   triggerTitleRow: {
     flexDirection: 'row',
@@ -1204,58 +866,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.2,
   },
-  windowBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 99,
-  },
-  windowBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
   triggerDesc: {
-    fontSize: 12.5,
-    lineHeight: 17.5,
+    fontSize: 13,
+    lineHeight: 19,
   },
-  defensePanel: {
-    borderRadius: 15,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
+  supportPlan: {
+    gap: 2,
   },
-  defenseHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  supportPlanTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 4,
   },
-  defenseTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  supportPlanRow: {
+    paddingVertical: 11,
+    gap: 3,
   },
   defenseTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-  },
-  defenseCount: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  defenseItems: {
-    gap: 6,
-  },
-  defenseItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
   },
   defenseItemText: {
     flex: 1,
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 19,
   },
   milestoneColumns: {
     flexDirection: 'row',
@@ -1263,85 +897,25 @@ const styles = StyleSheet.create({
   },
   milestoneColCard: {
     flex: 1,
-    borderRadius: 15,
-    borderWidth: 1.5,
-    paddingVertical: 15,
-    paddingHorizontal: 8,
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 6,
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   milestoneDaysNum: {
     fontSize: 17,
     fontWeight: '700',
     letterSpacing: -0.3,
-    marginTop: 2,
+    marginTop: 0,
   },
   milestoneTierName: {
     fontSize: 11.5,
     fontWeight: '600',
   },
-  timelineCard: {
-    borderRadius: 15,
-    borderWidth: 1,
-    padding: 16,
-    gap: 14,
-  },
-  timelineTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  timelineHeading: {
+  milestoneDescription: {
     fontSize: 14,
-    fontWeight: '700',
-  },
-  timelineTargetTag: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  timelineTrackWrap: {
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  timelineLine: {
-    position: 'absolute',
-    top: 14,
-    left: 24,
-    right: 24,
-    height: 2,
-  },
-  timelineNodesRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  timelineNodeCol: {
-    alignItems: 'center',
-    gap: 5,
-  },
-  timelineDot: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  timelineDotTextActive: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  timelineDotText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  timelineCaption: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  timelineDesc: {
-    fontSize: 13,
-    lineHeight: 18.5,
+    lineHeight: 20,
   },
   curfewCard: {
     flexDirection: 'row',
@@ -1350,13 +924,6 @@ const styles = StyleSheet.create({
     padding: 15,
     borderRadius: 15,
     borderWidth: 1,
-  },
-  curfewIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   curfewTitle: {
     fontSize: 15,

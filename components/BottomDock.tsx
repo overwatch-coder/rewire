@@ -1,8 +1,6 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, Platform } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import Svg, { Path, Polyline, Circle, Polygon, Rect, Line } from 'react-native-svg';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -48,8 +46,11 @@ function AnimatedTabButton({
     <Pressable
       style={styles.dockItem}
       hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
       onPressIn={() => {
-        scale.value = withSpring(0.90, { damping: 16, stiffness: 320 });
+        scale.value = withSpring(0.97, { damping: 18, stiffness: 320 });
       }}
       onPressOut={() => {
         scale.value = withSpring(1, { damping: 12, stiffness: 240 });
@@ -78,7 +79,7 @@ export function BottomDock({ activeTab }: BottomDockProps) {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { isDark } = useResolveTheme();
+  const { theme } = useResolveTheme();
   const sosScale = useSharedValue(1);
 
   const currentTab: DockTab =
@@ -101,7 +102,7 @@ export function BottomDock({ activeTab }: BottomDockProps) {
   };
 
   const activeColor = Palette.primaryPurple;
-  const inactiveColor = isDark ? '#9CA3AF' : '#4B5563';
+  const inactiveColor = theme.textSecondary;
 
   const getColor = (tab: DockTab) =>
     currentTab === tab ? activeColor : inactiveColor;
@@ -110,30 +111,20 @@ export function BottomDock({ activeTab }: BottomDockProps) {
     transform: [{ scale: sosScale.value }],
   }));
 
-  const bottomPadding = Math.max(insets.bottom, 16);
+  const bottomPadding = Math.max(insets.bottom, 12);
 
   return (
     <View style={styles.dockOuter}>
-      {/* Frosted Glass Background with Hairline Top Border */}
+      {/* Solid theme surface with a single divider */}
       <View
         style={[
           styles.dockBgContainer,
           {
-            backgroundColor: isDark
-              ? 'rgba(18, 18, 26, 0.94)'
-              : 'rgba(255, 255, 255, 0.96)',
-            borderTopColor: isDark
-              ? 'rgba(255, 255, 255, 0.10)'
-              : 'rgba(0, 0, 0, 0.08)',
+            backgroundColor: theme.bgCanvas,
+            borderTopColor: theme.borderSubtle,
           },
         ]}
-      >
-        <BlurView
-          intensity={Platform.OS === 'ios' ? 70 : 40}
-          tint={isDark ? 'dark' : 'light'}
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
+      />
 
       <View style={[styles.dockContent, { paddingBottom: bottomPadding }]}>
         {/* 1. Home */}
@@ -180,9 +171,12 @@ export function BottomDock({ activeTab }: BottomDockProps) {
           </Svg>
         </AnimatedTabButton>
 
-        {/* 3. Center Elevated SOS Button */}
+        {/* SOS remains the one prominent navigation action. */}
         <View style={styles.sosWrapper}>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Emergency SOS"
+            accessibilityState={{ selected: currentTab === 'emergency-sos' }}
             hitSlop={10}
             onPressIn={() => {
               sosScale.value = withSpring(0.92, { damping: 14, stiffness: 320 });
@@ -194,19 +188,14 @@ export function BottomDock({ activeTab }: BottomDockProps) {
             style={styles.sosPressable}
           >
             <Animated.View style={[styles.dockSosBtn, sosAnimatedStyle]}>
-              <LinearGradient
-                colors={['#EF4444', '#DC2626']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.sosGradientOrb}
-              >
+              <View style={styles.sosSurface}>
                 <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
                   <Polygon
                     points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"
                     fill="#FFFFFF"
                   />
                 </Svg>
-              </LinearGradient>
+              </View>
             </Animated.View>
           </Pressable>
           <Text
@@ -216,9 +205,7 @@ export function BottomDock({ activeTab }: BottomDockProps) {
                 color:
                   currentTab === 'emergency-sos'
                     ? Palette.accentDanger
-                    : isDark
-                      ? '#E2E8F0'
-                      : '#374151',
+                    : theme.textPrimary,
               },
             ]}
           >
@@ -280,11 +267,6 @@ const styles = StyleSheet.create({
   dockOuter: {
     position: 'relative',
     overflow: 'visible',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 8,
   },
   dockBgContainer: {
     position: 'absolute',
@@ -293,13 +275,13 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderTopWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
   },
   dockContent: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-around',
-    paddingTop: 8,
+    minHeight: 54,
+    paddingTop: 4,
     paddingHorizontal: 8,
     position: 'relative',
     zIndex: 2,
@@ -309,6 +291,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,
+    minHeight: 48,
   },
   tabInner: {
     alignItems: 'center',
@@ -316,8 +299,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dockLabel: {
-    fontSize: 11,
-    letterSpacing: -0.1,
+    fontSize: 12,
   },
   sosWrapper: {
     flex: 1,
@@ -330,24 +312,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dockSosBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     marginTop: -18,
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 6,
   },
-  sosGradientOrb: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  sosSurface: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
+    backgroundColor: Palette.accentDanger,
   },
   sosLabel: {
     fontSize: 10,

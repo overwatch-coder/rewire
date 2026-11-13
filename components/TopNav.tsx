@@ -73,6 +73,8 @@ export function TopNav({
         {leftType === 'brand' ? (
           <Pressable
             onPress={handleBrandPress}
+            accessibilityRole="button"
+            accessibilityLabel="Home"
             style={styles.brandTouch}
           >
             {showDisguiseInApp && disguise.isCustomOrDisguised ? (
@@ -80,8 +82,8 @@ export function TopNav({
                 style={[
                   styles.disguiseBadgeIcon,
                   {
-                    backgroundColor: Palette.primaryTealSoft,
-                    borderColor: Palette.primaryTealBorder,
+                    backgroundColor: Palette.primaryPurpleSoft,
+                    borderColor: Palette.primaryPurpleBorder,
                   },
                 ]}
               >
@@ -106,6 +108,8 @@ export function TopNav({
             <Pressable
               onPress={handleBack}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
               style={[
                 styles.iconTarget,
                 {
@@ -134,6 +138,8 @@ export function TopNav({
               VaultService.triggerLightHaptic();
               router.replace('/(tabs)/dashboard' as any);
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Done"
             style={[
               styles.doneTarget,
               {
@@ -154,6 +160,7 @@ export function TopNav({
                 VaultService.triggerMediumHaptic();
                 router.push('/vault-lock' as any);
               }}
+              accessibilityRole="button"
               accessibilityLabel="Lock Vault"
               style={[
                 styles.iconTarget,
@@ -272,9 +279,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconTarget: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -286,12 +293,12 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: Palette.primaryTeal,
+    backgroundColor: Palette.primaryPurple,
   },
   doneTarget: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: 11,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

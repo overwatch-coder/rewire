@@ -1,817 +1,344 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
   Text,
   TextInput,
-  Pressable,
-  ScrollView,
-  RefreshControl,
-  StyleSheet,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  Headphones,
-  Zap,
-  Users,
-  Send,
-  ShieldCheck,
-  Volume2,
-} from 'lucide-react-native';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-  withDelay,
-  withSpring,
-  Easing,
-  FadeInDown,
-  FadeOutUp,
-  LinearTransition,
-} from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
+import { Headphones, Plus, Search, Send, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { BottomDock } from '@/components/BottomDock';
-import { GlassCard } from '@/components/GlassCard';
 import { VaultService, VaultState } from '@/services/vault';
-import { CommunityApi } from '@/services/communityApi';
+import { CommunityApi, CommunitySpace } from '@/services/communityApi';
 
-type StoryFilter = 'all' | 'week1' | 'week2' | 'milestones';
-
+type StoryFilter = 'all' | 'week1' | 'milestones';
 const FILTERS: { key: StoryFilter; label: string }[] = [
-  { key: 'all', label: 'All Stories' },
-  { key: 'week1', label: 'Day 1–7' },
-  { key: 'week2', label: 'Day 14–30' },
+  { key: 'all', label: 'All' },
+  { key: 'week1', label: 'Days 1–13' },
   { key: 'milestones', label: 'Milestones' },
 ];
 
-function AnimatedWaveBar({
-  minH,
-  maxH,
-  delayMs,
-  active,
-}: {
-  minH: number;
-  maxH: number;
-  delayMs: number;
-  active: boolean;
-}) {
-  const heightVal = useSharedValue(minH);
-
-  useEffect(() => {
-    const targetMax = active ? maxH + 6 : maxH;
-    const duration = active ? 420 : 780;
-    heightVal.value = withDelay(
-      delayMs,
-      withRepeat(
-        withSequence(
-          withTiming(targetMax, {
-            duration,
-            easing: Easing.inOut(Easing.sin),
-          }),
-          withTiming(minH, {
-            duration,
-            easing: Easing.inOut(Easing.sin),
-          })
-        ),
-        -1,
-        true
-      )
-    );
-  }, [active]);
-
-  const barStyle = useAnimatedStyle(() => ({
-    height: heightVal.value,
-  }));
-
-  return (
-    <Animated.View
-      style={[
-        styles.waveBar,
-        {
-          backgroundColor: active
-            ? Palette.primaryPurple
-            : 'rgba(124, 92, 252, 0.4)',
-        },
-        barStyle,
-      ]}
-    />
-  );
-}
-
 export default function CommunityScreen() {
+  const router = useRouter();
   const { theme } = useResolveTheme();
-
-  const [inAudioRoom, setInAudioRoom] = useState(false);
-  const [selectedFilter, setSelectedFilter] = useState<StoryFilter>('all');
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const [spaces, setSpaces] = useState<CommunitySpace[]>([]);
+  const [selectedFilter, setSelectedFilter] = useState<StoryFilter>('all');
   const [checkInText, setCheckInText] = useState('');
   const [postError, setPostError] = useState('');
+  const [spaceError, setSpaceError] = useState('');
+  const [spacesLoading, setSpacesLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [isLiveRelay, setIsLiveRelay] = useState(false);
+  const [search, setSearch] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [spaceTitle, setSpaceTitle] = useState('');
+  const [spaceDescription, setSpaceDescription] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [posting, setPosting] = useState(false);
 
-  const joinScale = useSharedValue(1);
-
-  const fetchLiveFeed = useCallback(async (isPullToRefresh = false) => {
-    if (isPullToRefresh) setRefreshing(true);
+  const loadSpaces = useCallback(async () => {
+    setSpacesLoading(true);
+    setSpaceError('');
     try {
-      const res = await CommunityApi.getStories(selectedFilter);
-      setIsLiveRelay(res.isLive);
+      setSpaces(await CommunityApi.getSpaces(search));
     } catch {
-      setIsLiveRelay(false);
+      setSpaceError('Spaces are not available right now. Please try again later.');
     } finally {
-      if (isPullToRefresh) setRefreshing(false);
+      setSpacesLoading(false);
+    }
+  }, [search]);
+
+  const loadStories = useCallback(async () => {
+    try {
+      await CommunityApi.getStories(selectedFilter);
+    } catch {
+      // getStories falls back to the on-device list when the Worker is offline.
     }
   }, [selectedFilter]);
 
+  useEffect(() => VaultService.subscribe(setVaultState), []);
   useEffect(() => {
-    const unsub = VaultService.subscribe((s) => setVaultState(s));
-    return unsub;
-  }, []);
+    const timer = setTimeout(() => void loadSpaces(), search ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [loadSpaces, search]);
+  useEffect(() => { void loadStories(); }, [loadStories]);
 
-  useEffect(() => {
-    fetchLiveFeed(false);
-  }, [fetchLiveFeed]);
+  const stories = (vaultState?.communityStories ?? []).filter((story) =>
+    selectedFilter === 'all' || story.filterCategory === selectedFilter
+  );
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([loadSpaces(), loadStories()]);
+    setRefreshing(false);
+  };
 
-  const stories = vaultState?.communityStories ?? [];
-  const daysClean = vaultState
-    ? Math.max(
-        1,
-        Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000)
-      )
-    : 7;
-
-  const animatedJoinStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: joinScale.value }],
-  }));
-
-  const handlePostCheckIn = async () => {
-    const trimmed = checkInText.trim();
-    if (!trimmed || !vaultState) return;
-    await VaultService.triggerMediumHaptic();
-    
-    setPostError('');
+  const createSpace = async () => {
+    if (creating) return;
+    setCreating(true);
+    setSpaceError('');
     try {
-      await CommunityApi.postCheckIn(trimmed, daysClean, `Day ${daysClean}`);
-      setCheckInText('');
-      await fetchLiveFeed(false);
-    } catch {
-      setPostError('Your check-in was not shared. Reconnect and try again.');
+      const space = await CommunityApi.createSpace(spaceTitle.trim(), spaceDescription.trim());
+      setCreateOpen(false);
+      setSpaceTitle('');
+      setSpaceDescription('');
+      router.push({ pathname: '/community/[roomId]', params: { roomId: space.id } } as any);
+    } catch (error) {
+      setSpaceError(error instanceof Error && error.message.includes('3 and 48')
+        ? error.message
+        : 'Could not create the space right now. Please try again later.');
+    } finally {
+      setCreating(false);
     }
   };
 
-  const toggleStrength = async (id: string) => {
-    await VaultService.triggerLightHaptic();
-    await CommunityApi.sendStrength(id);
+  const postCheckIn = async () => {
+    if (posting || !vaultState) return;
+    const body = checkInText.trim();
+    if (!body) return;
+    setPosting(true);
+    setPostError('');
+    try {
+      await VaultService.triggerMediumHaptic();
+      const daysClean = vaultState
+        ? Math.max(1, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
+        : 7;
+      await CommunityApi.postCheckIn(body, daysClean, `Day ${daysClean}`);
+      setCheckInText('');
+      await loadStories();
+    } catch {
+      setPostError('Your check-in could not be shared. Please reconnect and try again.');
+    } finally {
+      setPosting(false);
+    }
   };
 
-  const toggleRelate = async (id: string) => {
+  const reactToStory = async (id: string, type: 'strength' | 'relate') => {
     await VaultService.triggerLightHaptic();
-    await CommunityApi.sendRelate(id);
+    try {
+      if (type === 'strength') await CommunityApi.sendStrength(id);
+      else await CommunityApi.sendRelate(id);
+    } catch {
+      setPostError('Reactions are unavailable right now.');
+    }
   };
-
-  const visibleStories = stories.filter((s) => {
-    if (selectedFilter === 'all') return true;
-    return s.filterCategory === selectedFilter;
-  });
 
   return (
-    <SafeAreaView
-      edges={['top']}
-      style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}
-    >
-      <TopNav title="Community" leftType="brand" rightType="lock" />
-
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
+      <TopNav title="Community inspiration" leftType="brand" rightType="lock" />
       <ScrollView
-        contentInsetAdjustmentBehavior="never"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => fetchLiveFeed(true)}
-            tintColor={Palette.primaryPurple}
-            colors={[Palette.primaryPurple]}
-          />
-        }
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Palette.primaryPurple} />}
       >
-        {/* Live Cloudflare Relay Edge Pill */}
-        <Animated.View
-          entering={FadeInDown.duration(280)}
-          style={[
-            styles.relayStatusBar,
-            {
-              backgroundColor: theme.bgSurface,
-              borderColor: theme.borderSubtle,
-            },
-          ]}
-        >
-          <View style={styles.relayStatusLeft}>
-            <View
-              style={[
-                styles.relayStatusDot,
-                {
-                  backgroundColor: isLiveRelay
-                    ? Palette.accentSuccess
-                    : Palette.accentGold,
-                },
-              ]}
-            />
-            <Text style={[styles.relayStatusTitle, { color: theme.textPrimary }]}>
-              {isLiveRelay
-                ? 'Cloudflare Edge Relay'
-                : 'Offline Vault Cache'}
-            </Text>
-            <View style={styles.relayBadge}>
-              <Text style={styles.relayBadgeText}>
-                {isLiveRelay ? 'LIVE' : 'LOCAL'}
-              </Text>
-            </View>
+        <View style={styles.intro}>
+          <Text style={[styles.introText, { color: theme.textSecondary }]}>Find a quiet space or share a small win.</Text>
+        </View>
+
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Spaces</Text>
+            <Text style={[styles.sectionSubtitle, { color: theme.textMuted }]}>Join a conversation by shared goal.</Text>
           </View>
-          <View style={styles.relayStatusRight}>
-            <Users size={12} color={theme.textMuted} strokeWidth={2.2} />
-            <Text style={[styles.relayPresenceText, { color: theme.textSecondary }]}>
-              {isLiveRelay ? 'Shared community feed' : 'Community feed offline'}
+          <Pressable accessibilityRole="button" onPress={() => { setSpaceError(''); setCreateOpen(true); }} style={styles.createButton}>
+            <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
+            <Text style={styles.createButtonText}>Create</Text>
+          </Pressable>
+        </View>
+
+        <View style={[styles.searchField, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+          <Search size={17} color={theme.textMuted} />
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            maxLength={80}
+            placeholder="Search spaces"
+            placeholderTextColor={theme.textMuted}
+            style={[styles.searchInput, { color: theme.textPrimary }]}
+            returnKeyType="search"
+          />
+        </View>
+
+        {spacesLoading ? (
+          <View style={styles.loadingRow}><ActivityIndicator color={Palette.primaryPurple} /></View>
+        ) : spaces.length ? (
+          <View style={styles.spaceList}>
+            {spaces.map((space) => (
+              <View key={space.id} style={[styles.spaceCard, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+                <View style={styles.spaceTopline}>
+                  <Text style={[styles.spaceTitle, { color: theme.textPrimary }]}>{space.title}</Text>
+                  <Headphones size={17} color={Palette.primaryPurple} />
+                </View>
+                <Text style={[styles.spaceDescription, { color: theme.textSecondary }]}>{space.description}</Text>
+                <Pressable onPress={() => router.push({ pathname: '/community/[roomId]', params: { roomId: space.id } } as any)} style={styles.joinButton}>
+                  <Text style={styles.joinButtonText}>Open space</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={[styles.emptySpaces, { borderColor: theme.borderSubtle }]}>
+            <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+              {spaceError ? 'Spaces are unavailable' : search ? 'No matching spaces' : 'No spaces yet'}
+            </Text>
+            <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+              {spaceError || (search ? 'Try another search, or create a space around your goal.' : 'Start one around a goal or challenge, then others can find and join it.')}
             </Text>
           </View>
-        </Animated.View>
-        {/* 1. Silent Focus & Accountability Room (Liquid Frosted Glass) */}
-        <Animated.View
-          entering={FadeInDown.duration(300)}
-          style={{ marginVertical: 4 }}
-        >
-          <GlassCard
-            borderRadius={22}
-            glowColor={inAudioRoom ? Palette.accentSuccess : Palette.primaryPurple}
-            glowOpacity={0.16}
-            style={styles.audioRoomCard}
-          >
-            <View style={styles.roomHeaderRow}>
-              <View style={styles.roomHeaderLeft}>
-                <View
-                  style={[
-                    styles.headphoneBadge,
-                    {
-                      backgroundColor: inAudioRoom
-                        ? Palette.accentSuccessSoft
-                        : Palette.primaryTealSoft,
-                    },
-                  ]}
-                >
-                  <Headphones
-                    size={18}
-                    color={
-                      inAudioRoom
-                        ? Palette.accentSuccess
-                        : Palette.primaryPurple
-                    }
-                    strokeWidth={2.3}
-                  />
-                </View>
+        )}
 
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.roomTitle, { color: theme.textPrimary }]}>
-                    Silent Accountability Space
-                  </Text>
-                  <Text style={[styles.roomSub, { color: theme.textSecondary }]}>
-                    {inAudioRoom ? '43 peers holding focus' : '42 peers online'} · Muted by default
-                  </Text>
-                </View>
-              </View>
-
-              {/* Sound Wave Animation */}
-              <View style={styles.soundWaveRow}>
-                <AnimatedWaveBar minH={6} maxH={18} delayMs={0} active={inAudioRoom} />
-                <AnimatedWaveBar minH={8} maxH={24} delayMs={120} active={inAudioRoom} />
-                <AnimatedWaveBar minH={7} maxH={16} delayMs={240} active={inAudioRoom} />
-                <AnimatedWaveBar minH={9} maxH={25} delayMs={80} active={inAudioRoom} />
-                <AnimatedWaveBar minH={6} maxH={17} delayMs={160} active={inAudioRoom} />
-              </View>
-            </View>
-
-            <Animated.View style={animatedJoinStyle}>
-              <Pressable
-                onPressIn={() => {
-                  joinScale.value = withSpring(0.97, { damping: 16, stiffness: 280 });
-                }}
-                onPressOut={() => {
-                  joinScale.value = withSpring(1, { damping: 14, stiffness: 220 });
-                }}
-                onPress={() => {
-                  VaultService.triggerMediumHaptic();
-                  setInAudioRoom(!inAudioRoom);
-                }}
-                style={[
-                  styles.joinRoomBtn,
-                  {
-                    backgroundColor: inAudioRoom
-                      ? Palette.accentSuccessSoft
-                      : Palette.primaryPurple,
-                    borderColor: inAudioRoom
-                      ? Palette.accentSuccessBorder
-                      : Palette.primaryPurple,
-                  },
-                ]}
-              >
-                <Volume2
-                  size={16}
-                  color={inAudioRoom ? Palette.accentSuccess : '#FFFFFF'}
-                  strokeWidth={2.4}
-                />
-                <Text
-                  style={[
-                    styles.joinRoomBtnText,
-                    {
-                      color: inAudioRoom ? Palette.accentSuccess : '#FFFFFF',
-                    },
-                  ]}
-                >
-                  {inAudioRoom
-                    ? 'Listening quietly · Tap to leave'
-                    : 'Join focus room quietly'}
-                </Text>
-              </Pressable>
-            </Animated.View>
-          </GlassCard>
-        </Animated.View>
-
-        {/* 2. Anonymous Peer Check-In Composer */}
-        <Animated.View
-          entering={FadeInDown.delay(70).duration(300)}
-          style={{ marginVertical: 4 }}
-        >
-          <GlassCard borderRadius={20} style={styles.composerCard}>
-            <View style={styles.composerHeaderRow}>
-              <ShieldCheck size={14} color={Palette.primaryPurple} strokeWidth={2.2} />
-              <Text style={[styles.composerHeaderTitle, { color: theme.textSecondary }]}>
-                Public community check-in · no account required
-              </Text>
-            </View>
-
+        <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
+        <View style={styles.sectionHeading}>
+          <View>
+            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Community check-ins</Text>
+            <Text style={[styles.sectionSubtitle, { color: theme.textMuted }]}>Anonymous posts are removed after 7 days.</Text>
+          </View>
+        </View>
+        <View style={[styles.composer, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+          <View style={styles.composerLabel}>
+            <ShieldCheck size={15} color={Palette.primaryPurple} />
+            <Text style={[styles.composerHint, { color: theme.textSecondary }]}>Share a milestone or how you got through a difficult moment.</Text>
+          </View>
           <View style={styles.composerInputRow}>
             <TextInput
               value={checkInText}
               onChangeText={setCheckInText}
-              placeholder="Share a milestone or how you rode out an urge..."
+              placeholder="Write a short check-in"
               placeholderTextColor={theme.textMuted}
               style={[styles.composerInput, { color: theme.textPrimary }]}
-              onSubmitEditing={handlePostCheckIn}
-              returnKeyType="send"
-              enterKeyHint="send"
+              maxLength={300}
+              multiline
             />
-            <Pressable
-              onPress={handlePostCheckIn}
-              style={[
-                styles.postBtn,
-                {
-                  backgroundColor: checkInText.trim()
-                    ? Palette.primaryPurple
-                    : theme.bgSurfaceRaised,
-                },
-              ]}
-            >
-              <Send
-                size={14}
-                color={checkInText.trim() ? '#FFFFFF' : theme.textMuted}
-                strokeWidth={2.4}
-              />
+            <Pressable accessibilityRole="button" accessibilityLabel="Post check-in" disabled={!checkInText.trim() || posting} onPress={postCheckIn} style={[styles.postButton, { opacity: checkInText.trim() && !posting ? 1 : 0.5 }]}>
+              {posting ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Send size={16} color="#FFFFFF" />}
             </Pressable>
           </View>
-          <Text style={[styles.composerHeaderTitle, { color: theme.textMuted }]}>Your post is visible to other app users. Do not include names or identifying details.</Text>
-          {!!postError && <Text accessibilityRole="alert" style={{ color: Palette.accentDanger, marginTop: 8 }}>{postError}</Text>}
-        </GlassCard>
-      </Animated.View>
+          <Text style={[styles.composerHint, { color: theme.textMuted }]}>Avoid names and identifying details.</Text>
+          {!!postError && <Text accessibilityRole="alert" style={styles.errorText}>{postError}</Text>}
+        </View>
 
-        {/* 3. Filter Segmented Bar */}
-        <Animated.View
-          entering={FadeInDown.delay(130).duration(300)}
-          style={[
-            styles.filterBar,
-            {
-              backgroundColor: theme.bgSurface,
-              borderColor: theme.borderSubtle,
-            },
-          ]}
-        >
-          {FILTERS.map((f) => {
-            const active = selectedFilter === f.key;
+        <View style={[styles.filters, { backgroundColor: theme.bgSurface }]}>
+          {FILTERS.map((filter) => {
+            const active = selectedFilter === filter.key;
             return (
-              <Pressable
-                key={f.key}
-                onPress={() => {
-                  VaultService.triggerLightHaptic();
-                  setSelectedFilter(f.key);
-                }}
-                style={[
-                  styles.filterBtn,
-                  active && {
-                    backgroundColor: theme.bgSurfaceRaised,
-                    borderColor: theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterBtnText,
-                    {
-                      color: active ? Palette.primaryPurple : theme.textMuted,
-                      fontWeight: active ? '700' : '500',
-                    },
-                  ]}
-                >
-                  {f.label}
-                </Text>
+              <Pressable key={filter.key} onPress={() => setSelectedFilter(filter.key)} style={[styles.filterButton, active && { backgroundColor: theme.bgSurfaceRaised }]}>
+                <Text style={{ color: active ? Palette.primaryPurple : theme.textMuted, fontWeight: active ? '700' : '500' }}>{filter.label}</Text>
               </Pressable>
             );
           })}
-        </Animated.View>
-
-        {/* 4. Peer Stories Cards List */}
-        <View style={styles.storiesList}>
-          {visibleStories.map((story) => (
-            <Animated.View
-              key={story.id}
-              entering={FadeInDown.duration(240)}
-              exiting={FadeOutUp.duration(160)}
-              layout={LinearTransition.springify().damping(18).stiffness(200)}
-              style={[
-                styles.storyCard,
-                {
-                  backgroundColor: theme.bgSurface,
-                  borderColor: theme.borderSubtle,
-                },
-              ]}
-            >
-              {/* Header: Alias + Meta + Streak Badge */}
-              <View style={styles.storyCardHeader}>
-                <View style={styles.storyAuthorBlock}>
-                  <View
-                    style={[
-                      styles.avatarCircle,
-                      { backgroundColor: Palette.primaryTealSoft },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.avatarInitials,
-                        { color: Palette.primaryPurple },
-                      ]}
-                    >
-                      {story.initials}
-                    </Text>
-                  </View>
-                  <View>
-                    <Text style={[styles.authorName, { color: theme.textPrimary }]}>
-                      {story.handle}
-                    </Text>
-                    <Text style={[styles.authorMeta, { color: theme.textMuted }]}>
-                      {story.meta}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={[
-                    styles.streakBadge,
-                    { backgroundColor: Palette.accentSuccessSoft },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.streakBadgeText,
-                      { color: Palette.accentSuccess },
-                    ]}
-                  >
-                    {story.streakBadge}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Reflection Body */}
-              <Text style={[styles.storyBodyText, { color: theme.textSecondary }]}>
-                {story.body}
-              </Text>
-
-              {/* Reaction Buttons */}
-              <View style={styles.reactionsRow}>
-                <Pressable
-                  onPress={() => toggleStrength(story.id)}
-                  style={[
-                    styles.reactBtn,
-                    {
-                      backgroundColor: story.strengthSent
-                        ? Palette.primaryTealSoft
-                        : theme.bgSurfaceRaised,
-                      borderColor: story.strengthSent
-                        ? Palette.primaryPurple
-                        : 'transparent',
-                    },
-                  ]}
-                >
-                  <Zap
-                    size={14}
-                    color={
-                      story.strengthSent
-                        ? Palette.primaryPurple
-                        : theme.textSecondary
-                    }
-                    strokeWidth={2.4}
-                  />
-                  <Text
-                    style={[
-                      styles.reactBtnText,
-                      {
-                        color: story.strengthSent
-                          ? Palette.primaryPurple
-                          : theme.textSecondary,
-                        fontWeight: story.strengthSent ? '700' : '600',
-                      },
-                    ]}
-                  >
-                    {story.strengthCount} Strength
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => toggleRelate(story.id)}
-                  style={[
-                    styles.reactBtn,
-                    {
-                      backgroundColor: story.related
-                        ? Palette.primaryTealSoft
-                        : theme.bgSurfaceRaised,
-                      borderColor: story.related
-                        ? Palette.primaryPurple
-                        : 'transparent',
-                    },
-                  ]}
-                >
-                  <Users
-                    size={14}
-                    color={
-                      story.related
-                        ? Palette.primaryPurple
-                        : theme.textSecondary
-                    }
-                    strokeWidth={2.4}
-                  />
-                  <Text
-                    style={[
-                      styles.reactBtnText,
-                      {
-                        color: story.related
-                          ? Palette.primaryPurple
-                          : theme.textSecondary,
-                        fontWeight: story.related ? '700' : '600',
-                      },
-                    ]}
-                  >
-                    {story.relateCount} Relate
-                  </Text>
-                </Pressable>
-              </View>
-            </Animated.View>
-          ))}
         </View>
-      </ScrollView>
 
-      {/* Dock for easy tab switching */}
+        {vaultState === null ? (
+          <View style={styles.loadingRow}><ActivityIndicator color={Palette.primaryPurple} /></View>
+        ) : stories.length ? stories.map((story) => (
+          <Animated.View key={story.id} entering={FadeInDown.duration(240)} style={[styles.storyCard, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+            <View style={styles.storyHeader}>
+              <View>
+                <Text style={[styles.authorName, { color: theme.textPrimary }]}>{story.handle}</Text>
+                <Text style={[styles.authorMeta, { color: theme.textMuted }]}>{story.meta}</Text>
+              </View>
+              <Text style={[styles.streakText, { color: theme.textSecondary }]}>{story.streakBadge}</Text>
+            </View>
+            <Text style={[styles.storyBody, { color: theme.textSecondary }]}>{story.body}</Text>
+            <View style={styles.reactions}>
+              <Pressable accessibilityRole="button" onPress={() => void reactToStory(story.id, 'strength')} style={styles.reactionButton}>
+                <Zap size={15} color={Palette.primaryPurple} />
+                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{story.strengthCount} Strength</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => void reactToStory(story.id, 'relate')} style={styles.reactionButton}>
+                <Users size={15} color={Palette.primaryPurple} />
+                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{story.relateCount} Relate</Text>
+              </Pressable>
+            </View>
+          </Animated.View>
+        )) : (
+          <View style={[styles.emptyStories, { backgroundColor: theme.bgSurface }]}>
+            <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No community check-ins yet</Text>
+            <Text style={[styles.emptyText, { color: theme.textSecondary }]}>Posts are removed after 7 days. You can share the first one above.</Text>
+          </View>
+        )}
+      </ScrollView>
       <BottomDock activeTab="community" />
+
+      <Modal visible={createOpen} transparent animationType="slide" onRequestClose={() => setCreateOpen(false)}>
+        <View style={[styles.modalBackdrop, { backgroundColor: Palette.overlayScrim }]}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.bgCanvas }]}>
+            <View style={[styles.modalHandle, { backgroundColor: theme.textMuted }]} />
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Create a space</Text>
+            <Text style={[styles.modalDescription, { color: theme.textSecondary }]}>Give it a clear name and describe who it is for. Anyone can find and join it.</Text>
+            <TextInput value={spaceTitle} onChangeText={setSpaceTitle} placeholder="Space name" placeholderTextColor={theme.textMuted} maxLength={48} style={[styles.modalInput, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle, color: theme.textPrimary }]} />
+            <TextInput value={spaceDescription} onChangeText={setSpaceDescription} placeholder="What can people talk about here?" placeholderTextColor={theme.textMuted} maxLength={220} multiline textAlignVertical="top" style={[styles.modalInput, styles.descriptionInput, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle, color: theme.textPrimary }]} />
+            <Text style={[styles.modalDescription, { color: theme.textMuted }]}>Keep personal or identifying information out of the description.</Text>
+            {!!spaceError && <Text accessibilityRole="alert" style={styles.errorText}>{spaceError}</Text>}
+            <Pressable accessibilityRole="button" disabled={creating || spaceTitle.trim().length < 3 || spaceDescription.trim().length < 10} onPress={createSpace} style={[styles.createSubmit, { opacity: !creating && spaceTitle.trim().length >= 3 && spaceDescription.trim().length >= 10 ? 1 : 0.5 }]}>
+              {creating ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.createButtonText}>Create and enter</Text>}
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setCreateOpen(false)} style={styles.cancelButton}><Text style={{ color: theme.textSecondary }}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 110,
-    gap: 16,
-  },
-  relayStatusBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  relayStatusLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  relayStatusDot: {
-    width: 7.5,
-    height: 7.5,
-    borderRadius: 4,
-  },
-  relayStatusTitle: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  relayBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 5,
-    backgroundColor: 'rgba(34, 197, 94, 0.12)',
-  },
-  relayBadgeText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: Palette.accentSuccess,
-    letterSpacing: 0.5,
-  },
-  relayStatusRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  relayPresenceText: {
-    fontSize: 11.5,
-    fontWeight: '500',
-  },
-  audioRoomCard: {
-    borderRadius: 22,
-    padding: 18,
-    gap: 14,
-  },
-  roomHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  roomHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  headphoneBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  roomTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
-  roomSub: {
-    fontSize: 12,
-  },
-  soundWaveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 28,
-  },
-  waveBar: {
-    width: 3.5,
-    borderRadius: 2,
-  },
-  joinRoomBtn: {
-    width: '100%',
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  joinRoomBtnText: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  composerCard: {
-    borderRadius: 18,
-    padding: 14,
-    gap: 10,
-  },
-  composerHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  composerHeaderTitle: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  composerInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  composerInput: {
-    flex: 1,
-    height: 42,
-    fontSize: 16,
-  },
-  postBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterBar: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: 13,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  filterBtn: {
-    flex: 1,
-    height: 34,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterBtnText: {
-    fontSize: 12.5,
-  },
-  storiesList: {
-    gap: 12,
-  },
-  storyCard: {
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 16,
-    gap: 12,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  storyCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  storyAuthorBlock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  avatarCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  authorName: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  authorMeta: {
-    fontSize: 11,
-  },
-  streakBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 99,
-  },
-  streakBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  storyBodyText: {
-    fontSize: 13.5,
-    lineHeight: 20,
-  },
-  reactionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingTop: 2,
-  },
-  reactBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 99,
-    borderWidth: 1,
-  },
-  reactBtnText: {
-    fontSize: 12,
-  },
+  safeArea: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 116, gap: 16 },
+  intro: { gap: 4, marginBottom: 2 },
+  introText: { fontSize: 14 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  sectionTitle: { fontSize: 18, fontWeight: '700' },
+  sectionSubtitle: { fontSize: 12.5, marginTop: 3 },
+  createButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 38, paddingHorizontal: 13, borderRadius: 12, backgroundColor: Palette.primaryPurple },
+  createButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  searchField: { height: 44, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  searchInput: { flex: 1, height: '100%', fontSize: 14 },
+  loadingRow: { minHeight: 70, justifyContent: 'center', alignItems: 'center' },
+  spaceList: { gap: 10 },
+  spaceCard: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 9 },
+  spaceTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  spaceTitle: { flex: 1, fontSize: 16, fontWeight: '700' },
+  spaceDescription: { fontSize: 13.5, lineHeight: 19 },
+  joinButton: { alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, marginTop: 2, borderRadius: 10, backgroundColor: Palette.primaryPurple },
+  joinButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  emptySpaces: { padding: 16, gap: 5, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  emptyTitle: { fontSize: 15, fontWeight: '700' },
+  emptyText: { fontSize: 13, lineHeight: 19 },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
+  composer: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 13, gap: 10 },
+  composerLabel: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+  composerHint: { flex: 1, fontSize: 12, lineHeight: 17 },
+  composerInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  composerInput: { flex: 1, minHeight: 42, maxHeight: 110, paddingVertical: 8, fontSize: 15 },
+  postButton: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.primaryPurple },
+  errorText: { color: Palette.accentDanger, fontSize: 12.5 },
+  filters: { flexDirection: 'row', padding: 4, borderRadius: 12, gap: 3 },
+  filterButton: { flex: 1, minHeight: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 9 },
+  storyCard: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 11 },
+  storyHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  authorName: { fontSize: 14, fontWeight: '700' },
+  authorMeta: { marginTop: 2, fontSize: 11.5 },
+  streakText: { fontSize: 12, fontWeight: '600' },
+  storyBody: { fontSize: 14, lineHeight: 21 },
+  reactions: { flexDirection: 'row', gap: 18 },
+  reactionButton: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  reactionText: { fontSize: 12.5, fontWeight: '600' },
+  emptyStories: { borderRadius: 14, padding: 16, gap: 5 },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end' },
+  modalSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 28, gap: 13 },
+  modalHandle: { width: 38, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: 3 },
+  modalTitle: { fontSize: 21, fontWeight: '700' },
+  modalDescription: { fontSize: 13, lineHeight: 19 },
+  modalInput: { minHeight: 46, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  descriptionInput: { minHeight: 100 },
+  createSubmit: { height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: Palette.primaryPurple },
+  cancelButton: { height: 38, alignItems: 'center', justifyContent: 'center' },
 });

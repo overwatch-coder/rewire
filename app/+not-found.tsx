@@ -2,6 +2,7 @@ import { Link, Stack } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
 import { Text, View } from '@/components/Themed';
+import { Palette } from '@/constants/Theme';
 
 export default function NotFoundScreen() {
   return (
@@ -11,7 +12,7 @@ export default function NotFoundScreen() {
         <Text style={styles.title}>This screen doesn&apos;t exist.</Text>
 
         <Link href="/" style={styles.link}>
-          <Text style={styles.linkText}>Go to home screen!</Text>
+          <Text style={[styles.linkText, { color: Palette.accentLink }]}>Go to home screen!</Text>
         </Link>
       </View>
     </>
@@ -35,6 +36,5 @@ const styles = StyleSheet.create({
   },
   linkText: {
     fontSize: 14,
-    color: '#2e78b7',
   },
 });

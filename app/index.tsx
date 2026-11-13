@@ -117,7 +117,7 @@ export default function SplashScreenPage() {
           <Animated.View
             style={[
               styles.fill,
-              { backgroundColor: Palette.primaryTeal },
+              { backgroundColor: Palette.primaryPurple },
               barStyle,
             ]}
           />

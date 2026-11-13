@@ -147,7 +147,7 @@ export default function ReflectGuideScreen() {
           <View style={styles.privacyBannerLeft}>
             <ShieldCheck
               size={15}
-              color={Palette.primaryTeal}
+              color={Palette.primaryPurple}
               strokeWidth={2.2}
             />
             <Text

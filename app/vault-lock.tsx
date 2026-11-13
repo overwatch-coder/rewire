@@ -450,8 +450,8 @@ export default function VaultLockScreen() {
               style={[
                 styles.unlockIconBadge,
                 {
-                  backgroundColor: Palette.primaryTealSoft,
-                  borderColor: Palette.primaryTealBorder,
+                  backgroundColor: Palette.primaryPurpleSoft,
+                  borderColor: Palette.primaryPurpleBorder,
                 },
               ]}
             >
@@ -539,7 +539,7 @@ export default function VaultLockScreen() {
                 >
                   <IconComp
                     size={15}
-                    color={active ? Palette.primaryTeal : theme.textMuted}
+                    color={active ? Palette.primaryPurple : theme.textMuted}
                     strokeWidth={2.1}
                   />
                   <Text
@@ -572,7 +572,7 @@ export default function VaultLockScreen() {
                 <Animated.View
                   style={[
                     styles.scannerHalo,
-                    { borderColor: Palette.primaryTeal },
+                    { borderColor: Palette.primaryPurple },
                     haloStyle,
                   ]}
                 />
@@ -582,9 +582,9 @@ export default function VaultLockScreen() {
                     styles.scannerBtn,
                     {
                       backgroundColor: unlocked
-                        ? Palette.primaryTeal
+                        ? Palette.primaryPurple
                         : theme.bgSurface,
-                      borderColor: Palette.primaryTeal,
+                      borderColor: Palette.primaryPurple,
                     },
                   ]}
                 >
@@ -593,7 +593,7 @@ export default function VaultLockScreen() {
                   ) : (
                     <Fingerprint
                       size={42}
-                      color={Palette.primaryTeal}
+                      color={Palette.primaryPurple}
                       strokeWidth={1.9}
                     />
                   )}
@@ -612,7 +612,7 @@ export default function VaultLockScreen() {
                 onPress={handleBiometricVerify}
                 style={[
                   styles.primaryActionBtn,
-                  { backgroundColor: Palette.primaryTeal },
+                  { backgroundColor: Palette.primaryPurple },
                 ]}
               >
                 <ScanFace size={18} color="#FFFFFF" strokeWidth={2.3} />
@@ -736,7 +736,7 @@ export default function VaultLockScreen() {
                                 styles.patternDotOuter,
                                 {
                                   backgroundColor: isSelected
-                                    ? Palette.primaryTealSoft
+                                    ? Palette.primaryPurpleSoft
                                     : theme.bgSurfaceRaised,
                                   borderColor: isSelected
                                     ? Palette.primaryPurple
@@ -799,7 +799,7 @@ export default function VaultLockScreen() {
                     {
                       backgroundColor:
                         patternInput.length >= 4
-                          ? Palette.primaryTeal
+                          ? Palette.primaryPurple
                           : theme.bgSurfaceRaised,
                     },
                   ]}
@@ -868,10 +868,10 @@ export default function VaultLockScreen() {
                         styles.pinDot,
                         {
                           backgroundColor: filled
-                            ? Palette.primaryTeal
+                            ? Palette.primaryPurple
                             : 'transparent',
                           borderColor: filled
-                            ? Palette.primaryTeal
+                            ? Palette.primaryPurple
                             : theme.borderStrong,
                         },
                       ]}
@@ -1038,7 +1038,7 @@ export default function VaultLockScreen() {
                 {
                   color: statusError
                     ? Palette.accentDanger
-                    : Palette.primaryTeal,
+                    : Palette.primaryPurple,
                 },
               ]}
             >
@@ -1247,7 +1247,7 @@ const styles = StyleSheet.create({
   patternStepNum: {
     fontSize: 12,
     fontWeight: '800',
-    color: Palette.primaryTeal,
+    color: Palette.primaryPurple,
   },
   patternActionsRow: {
     width: '100%',

@@ -125,6 +125,15 @@ function RootLayoutNav() {
           }}
         />
         <Stack.Screen
+          name="community/[roomId]"
+          options={{
+            headerShown: false,
+            animation: 'slide_from_right',
+            gestureEnabled: true,
+            fullScreenGestureEnabled: true,
+          }}
+        />
+        <Stack.Screen
           name="settings"
           options={{
             headerShown: false,

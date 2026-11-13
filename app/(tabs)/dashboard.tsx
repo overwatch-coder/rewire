@@ -456,26 +456,9 @@ export default function DashboardScreen() {
             />
 
             <View style={styles.metricCell}>
-              <View style={styles.metricValRow}>
-                <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
-                  {urgesPassed}
-                </Text>
-                <View
-                  style={[
-                    styles.miniGreenPill,
-                    { backgroundColor: Palette.accentSuccessSoft },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.miniGreenPillText,
-                      { color: Palette.accentSuccess },
-                    ]}
-                  >
-                    passed
-                  </Text>
-                </View>
-              </View>
+              <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
+                {urgesPassed}
+              </Text>
               <Text style={[styles.metricLabel, { color: theme.textMuted }]}>
                 Urges logged as passed
               </Text>
@@ -529,7 +512,7 @@ export default function DashboardScreen() {
               }}
               style={[
                 styles.sosActionBtn,
-                { backgroundColor: Palette.primaryTealSoft },
+                { backgroundColor: Palette.primaryPurpleSoft },
               ]}
             >
               <Text
@@ -620,7 +603,7 @@ export default function DashboardScreen() {
                 <View
                   style={[
                     styles.commAvatar,
-                    { backgroundColor: Palette.primaryTealSoft },
+                    { backgroundColor: Palette.primaryPurpleSoft },
                   ]}
                 >
                   <Text
@@ -822,35 +805,25 @@ const styles = StyleSheet.create({
   },
   metricCell: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     gap: 4,
-  },
-  metricValRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
   },
   metricValue: {
     fontSize: 19,
     fontWeight: '800',
     letterSpacing: -0.5,
+    textAlign: 'center',
   },
   metricLabel: {
+    width: '100%',
     fontSize: 11.5,
     fontWeight: '500',
+    textAlign: 'center',
   },
   metricRule: {
     width: 1,
     height: 26,
-  },
-  miniGreenPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 99,
-  },
-  miniGreenPillText: {
-    fontSize: 9.5,
-    fontWeight: '700',
   },
   sosCard: {
     padding: 16,

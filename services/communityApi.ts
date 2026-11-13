@@ -1,12 +1,58 @@
 import { VaultService, PeerStory } from './vault';
 
+export interface CommunitySpace {
+  id: string;
+  title: string;
+  description: string;
+  createdAt: number;
+}
+
 // Live Cloudflare Worker Edge Relay
 export const CLOUDFLARE_WORKER_URL: string | null =
-  'https://rewire-community-api.overwatchinc.workers.dev';
+  'https://api.overwatchinc.me';
 
 class CommunityApiService {
   getBaseUrl(): string | null {
     return CLOUDFLARE_WORKER_URL;
+  }
+
+  private async requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+    const baseUrl = this.getBaseUrl();
+    if (!baseUrl) throw new Error('Community spaces are unavailable while offline.');
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...init?.headers },
+    });
+    const data = await response.json().catch(() => ({})) as T & { error?: string };
+    if (!response.ok) throw new Error(data.error || `Community request failed (${response.status}).`);
+    return data;
+  }
+
+  async getSpaces(search = ''): Promise<CommunitySpace[]> {
+    const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    const response = await this.requestJson<{ spaces: CommunitySpace[] }>(`/api/community/spaces${query}`);
+    return Array.isArray(response.spaces) ? response.spaces : [];
+  }
+
+  async createSpace(title: string, description: string): Promise<CommunitySpace> {
+    const response = await this.requestJson<{ space: CommunitySpace }>('/api/community/spaces', {
+      method: 'POST',
+      body: JSON.stringify({ title, description }),
+    });
+    return response.space;
+  }
+
+  async getSpace(spaceId: string): Promise<CommunitySpace> {
+    const response = await this.requestJson<{ space: CommunitySpace }>(`/api/community/spaces/${encodeURIComponent(spaceId)}`);
+    return response.space;
+  }
+
+  async joinSpace(spaceId: string): Promise<string> {
+    const response = await this.requestJson<{ token: string }>(`/api/community/spaces/${encodeURIComponent(spaceId)}/join`, {
+      method: 'POST',
+    });
+    if (!response.token) throw new Error('The live room returned an invalid join token.');
+    return response.token;
   }
 
   /**
@@ -36,7 +82,7 @@ class CommunityApiService {
           const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
           const liveStories = (Array.isArray(data.stories) ? data.stories : []).filter((story) => {
             if (!story || typeof story.id !== 'string' || story.id.startsWith('story-seed-')) return false;
-            return !Number.isFinite(story.createdAt) || (story.createdAt as number) >= cutoff;
+            return Number.isFinite(story.createdAt) && (story.createdAt as number) >= cutoff;
           });
 
           // Merge remote stories with user's local stories / preserve local reaction states
@@ -65,8 +111,14 @@ class CommunityApiService {
 
     // Fallback: load from local on-device vault
     const state = await VaultService.loadState();
-    const local = state.communityStories || [];
-    const filtered = local.filter((s: PeerStory) => {
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const recentLocal = (state.communityStories || []).filter((story: PeerStory) =>
+      !story.id.startsWith('story-seed-') && Number.isFinite(story.createdAt) && (story.createdAt as number) >= cutoff
+    );
+    if (recentLocal.length !== (state.communityStories || []).length) {
+      VaultService.notify({ ...state, communityStories: recentLocal });
+    }
+    const filtered = recentLocal.filter((s: PeerStory) => {
       if (filter === 'all') return true;
       return s.filterCategory === filter;
     });

@@ -13,6 +13,12 @@ export interface Env {
   COMMUNITY_KV?: KVNamespace;
   COMMUNITY_POST_LIMITER?: RateLimit;
   COMMUNITY_REACTION_LIMITER?: RateLimit;
+  COMMUNITY_SPACE_LIMITER?: RateLimit;
+  COMMUNITY_JOIN_LIMITER?: RateLimit;
+  REALTIMEKIT_ACCOUNT_ID?: string;
+  REALTIMEKIT_APP_ID?: string;
+  REALTIMEKIT_API_TOKEN?: string;
+  REALTIMEKIT_AUDIO_PRESET?: string;
 }
 
 export interface PeerStory {
@@ -30,10 +36,26 @@ export interface PeerStory {
   createdAt: number;
 }
 
+export interface CommunitySpace {
+  id: string;
+  title: string;
+  description: string;
+  createdAt: number;
+  meetingId: string;
+}
+
+type PublicCommunitySpace = Omit<CommunitySpace, 'meetingId'>;
+
+function publicSpace(space: CommunitySpace): PublicCommunitySpace {
+  const { meetingId: _meetingId, ...safeSpace } = space;
+  return safeSpace;
+}
+
 // In-memory fallback is intentionally empty and ephemeral when KV is unavailable.
 let inMemoryStories: PeerStory[] = [];
 const STORY_TTL_SECONDS = 604800;
 const MAX_BODY_BYTES = 4096;
+const SPACE_PREFIX = 'spaces:';
 
 async function readJsonBody(request: Request): Promise<any> {
   const contentLength = Number(request.headers.get('content-length') || 0);
@@ -82,6 +104,20 @@ function jsonResponse(data: any, status = 200) {
     status,
     headers: CORS_HEADERS,
   });
+}
+
+function cleanPlainText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  return cleaned.length > 0 && cleaned.length <= maxLength ? cleaned : null;
+}
+
+function realtimeKitConfigured(env: Env): boolean {
+  return Boolean(env.REALTIMEKIT_ACCOUNT_ID && env.REALTIMEKIT_APP_ID && env.REALTIMEKIT_API_TOKEN && env.REALTIMEKIT_AUDIO_PRESET);
+}
+
+function realtimeKitEndpoint(env: Env, path: string): string {
+  return `https://api.cloudflare.com/client/v4/accounts/${env.REALTIMEKIT_ACCOUNT_ID}/realtime/kit/${env.REALTIMEKIT_APP_ID}${path}`;
 }
 
 export default {
@@ -141,6 +177,99 @@ export default {
       return jsonResponse({
         stories: filtered,
       });
+    }
+
+    // Public, anonymous rooms. Room metadata is stored independently by ID to
+    // avoid read-modify-write races on a shared JSON directory document.
+    if (url.pathname === '/api/community/spaces' && request.method === 'GET') {
+      if (!env.COMMUNITY_KV) return jsonResponse({ spaces: [], available: false });
+      const listed = await env.COMMUNITY_KV.list({ prefix: SPACE_PREFIX, limit: 100 });
+      const spaces = (await Promise.all(listed.keys.map((key) => env.COMMUNITY_KV!.get<CommunitySpace>(key.name, 'json'))))
+        .filter((space): space is CommunitySpace => Boolean(space))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const search = (url.searchParams.get('search') || '').trim().toLowerCase().slice(0, 80);
+      const results = search
+        ? spaces.filter((space) => `${space.title} ${space.description}`.toLowerCase().includes(search))
+        : spaces;
+      return jsonResponse({ spaces: results.slice(0, 50).map(publicSpace), available: true });
+    }
+
+    if (url.pathname === '/api/community/spaces' && request.method === 'POST') {
+      if (!(await allowWrite(request, env.COMMUNITY_SPACE_LIMITER))) {
+        return jsonResponse({ error: 'Space creation limit reached. Try again later.' }, 429);
+      }
+      if (!env.COMMUNITY_KV) return jsonResponse({ error: 'Spaces are temporarily unavailable.' }, 503);
+      if (!realtimeKitConfigured(env)) return jsonResponse({ error: 'Live spaces are not configured yet.' }, 503);
+
+      try {
+        const body = await readJsonBody(request);
+        const title = cleanPlainText(body?.title, 48);
+        const description = cleanPlainText(body?.description, 220);
+        if (!title || title.length < 3) return jsonResponse({ error: 'Add a space name between 3 and 48 characters.' }, 400);
+        if (!description || description.length < 10) return jsonResponse({ error: 'Add a description between 10 and 220 characters.' }, 400);
+
+        const response = await fetch(realtimeKitEndpoint(env, '/meetings'), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${env.REALTIMEKIT_API_TOKEN}`, 'Content-Type': 'application/json' },
+          // RealtimeKit retains non-persisted meeting chat for seven days.
+          // Keep this false because persisted chat is retained indefinitely.
+          body: JSON.stringify({ title, persist_chat: false, record_on_start: false, transcribe_on_end: false }),
+        });
+        const result = await response.json() as { success?: boolean; data?: { id?: string } };
+        if (!response.ok || !result.success || !result.data?.id) {
+          return jsonResponse({ error: 'Could not create the live room.' }, 502);
+        }
+
+        const space: CommunitySpace = {
+          id: crypto.randomUUID(),
+          title,
+          description,
+          meetingId: result.data.id,
+          createdAt: Date.now(),
+        };
+        await env.COMMUNITY_KV.put(`${SPACE_PREFIX}${space.id}`, JSON.stringify(space));
+        return jsonResponse({ space: publicSpace(space) }, 201);
+      } catch (error) {
+        const tooLarge = error instanceof Error && error.message === 'Request body too large';
+        return jsonResponse({ error: tooLarge ? 'Request body exceeds the size limit.' : 'Invalid request. Check the space details and try again.' }, tooLarge ? 413 : 400);
+      }
+    }
+
+    const spaceMatch = url.pathname.match(/^\/api\/community\/spaces\/([0-9a-f-]+)(?:\/(join))?$/i);
+    if (spaceMatch && request.method === 'GET' && !spaceMatch[2]) {
+      const space = env.COMMUNITY_KV
+        ? await env.COMMUNITY_KV.get<CommunitySpace>(`${SPACE_PREFIX}${spaceMatch[1]}`, 'json')
+        : null;
+      return space ? jsonResponse({ space: publicSpace(space) }) : jsonResponse({ error: 'Space not found.' }, 404);
+    }
+
+    if (spaceMatch && request.method === 'POST' && spaceMatch[2]) {
+      if (!(await allowWrite(request, env.COMMUNITY_JOIN_LIMITER))) {
+        return jsonResponse({ error: 'Join limit reached. Try again shortly.' }, 429);
+      }
+      if (!realtimeKitConfigured(env)) return jsonResponse({ error: 'Live spaces are not configured yet.' }, 503);
+      const space = env.COMMUNITY_KV
+        ? await env.COMMUNITY_KV.get<CommunitySpace>(`${SPACE_PREFIX}${spaceMatch[1]}`, 'json')
+        : null;
+      if (!space) return jsonResponse({ error: 'Space not found.' }, 404);
+      try {
+        const response = await fetch(realtimeKitEndpoint(env, `/meetings/${encodeURIComponent(space.meetingId)}/participants`), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${env.REALTIMEKIT_API_TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: `Guest ${crypto.randomUUID().slice(0, 4)}`,
+            preset_name: env.REALTIMEKIT_AUDIO_PRESET,
+            custom_participant_id: crypto.randomUUID(),
+          }),
+        });
+        const result = await response.json() as { success?: boolean; data?: { token?: string } };
+        if (!response.ok || !result.success || !result.data?.token) {
+          return jsonResponse({ error: 'Could not join this space. Please try again.' }, 502);
+        }
+        return jsonResponse({ token: result.data.token, title: space.title });
+      } catch {
+        return jsonResponse({ error: 'Could not reach the live room service.' }, 502);
+      }
     }
 
     // 3. POST /api/community/stories (Create anonymous check-in)

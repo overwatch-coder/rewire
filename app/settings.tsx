@@ -6,6 +6,8 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Platform,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
@@ -221,24 +223,24 @@ export default function SettingsScreen() {
                   styles.themeChoice,
                   {
                     backgroundColor: isDark
-                      ? Palette.primaryTealSoft
+                      ? Palette.primaryPurpleSoft
                       : theme.bgSurfaceRaised,
                     borderColor: isDark
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.borderSubtle,
                   },
                 ]}
               >
                 <Moon
                   size={17}
-                  color={isDark ? Palette.primaryTeal : theme.textSecondary}
+                  color={isDark ? Palette.primaryPurple : theme.textSecondary}
                   strokeWidth={2}
                 />
                 <Text
                   style={[
                     styles.themeChoiceLabel,
                     {
-                      color: isDark ? Palette.primaryTeal : theme.textSecondary,
+                      color: isDark ? Palette.primaryPurple : theme.textSecondary,
                     },
                   ]}
                 >
@@ -257,17 +259,17 @@ export default function SettingsScreen() {
                   styles.themeChoice,
                   {
                     backgroundColor: !isDark
-                      ? Palette.primaryTealSoft
+                      ? Palette.primaryPurpleSoft
                       : theme.bgSurfaceRaised,
                     borderColor: !isDark
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.borderSubtle,
                   },
                 ]}
               >
                 <Sun
                   size={17}
-                  color={!isDark ? Palette.primaryTeal : theme.textSecondary}
+                  color={!isDark ? Palette.primaryPurple : theme.textSecondary}
                   strokeWidth={2}
                 />
                 <Text
@@ -275,7 +277,7 @@ export default function SettingsScreen() {
                     styles.themeChoiceLabel,
                     {
                       color: !isDark
-                        ? Palette.primaryTeal
+                        ? Palette.primaryPurple
                         : theme.textSecondary,
                     },
                   ]}
@@ -283,6 +285,35 @@ export default function SettingsScreen() {
                   Light Mode
                 </Text>
               </Pressable>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Feedback</Text>
+          <View
+            style={[
+              styles.groupCard,
+              { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle },
+            ]}
+          >
+            <View style={styles.preferenceRow}>
+              <View style={styles.preferenceCopy}>
+                <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Haptic feedback</Text>
+                <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+                  Vibrate on taps and results
+                </Text>
+              </View>
+              <Switch
+                value={vaultState?.hapticsEnabled ?? false}
+                onValueChange={(enabled) => {
+                  VaultService.saveState({ hapticsEnabled: enabled }).catch(() => {});
+                }}
+                trackColor={{ false: theme.borderStrong, true: Palette.primaryPurple }}
+                thumbColor={theme.bgSurface}
+                accessibilityLabel="Touch feedback"
+                accessibilityHint="Vibrates for taps and results when enabled"
+              />
             </View>
           </View>
         </View>
@@ -343,14 +374,14 @@ export default function SettingsScreen() {
                       styles.rowIconWrap,
                       {
                         backgroundColor: active
-                          ? Palette.primaryTealSoft
+                          ? Palette.primaryPurpleSoft
                           : theme.bgSurfaceRaised,
                       },
                     ]}
                   >
                     <IconComp
                       size={18}
-                      color={active ? Palette.primaryTeal : theme.textSecondary}
+                      color={active ? Palette.primaryPurple : theme.textSecondary}
                       strokeWidth={2}
                     />
                   </View>
@@ -373,10 +404,10 @@ export default function SettingsScreen() {
                       styles.checkCircle,
                       {
                         backgroundColor: active
-                          ? Palette.primaryTeal
+                          ? Palette.primaryPurple
                           : 'transparent',
                         borderColor: active
-                          ? Palette.primaryTeal
+                          ? Palette.primaryPurple
                           : theme.borderStrong,
                       },
                     ]}
@@ -401,10 +432,10 @@ export default function SettingsScreen() {
                 styles.secondaryBtn,
                 {
                   backgroundColor: showLockEditor
-                    ? Palette.primaryTealSoft
+                    ? Palette.primaryPurpleSoft
                     : theme.bgSurface,
                   borderColor: showLockEditor
-                    ? Palette.primaryTeal
+                    ? Palette.primaryPurple
                     : theme.borderSubtle,
                 },
               ]}
@@ -414,7 +445,7 @@ export default function SettingsScreen() {
                   styles.secondaryBtnText,
                   {
                     color: showLockEditor
-                      ? Palette.primaryTeal
+                      ? Palette.primaryPurple
                       : theme.textPrimary,
                   },
                 ]}
@@ -430,7 +461,7 @@ export default function SettingsScreen() {
               }}
               style={[
                 styles.lockNowBtn,
-                { backgroundColor: Palette.primaryTeal },
+                { backgroundColor: Palette.primaryPurple },
               ]}
             >
               <Lock size={15} color="#FFFFFF" strokeWidth={2.3} />
@@ -445,7 +476,7 @@ export default function SettingsScreen() {
                 styles.inlineEditorCard,
                 {
                   backgroundColor: theme.bgSurface,
-                  borderColor: Palette.primaryTealBorder,
+                  borderColor: Palette.primaryPurpleBorder,
                 },
               ]}
             >
@@ -475,7 +506,7 @@ export default function SettingsScreen() {
                     size={14}
                     color={
                       editorTab === 'pattern'
-                        ? Palette.primaryTeal
+                        ? Palette.primaryPurple
                         : theme.textMuted
                     }
                     strokeWidth={2}
@@ -512,7 +543,7 @@ export default function SettingsScreen() {
                     size={14}
                     color={
                       editorTab === 'pin'
-                        ? Palette.primaryTeal
+                        ? Palette.primaryPurple
                         : theme.textMuted
                     }
                     strokeWidth={2}
@@ -571,7 +602,7 @@ export default function SettingsScreen() {
                               y1={prev.y}
                               x2={curr.x}
                               y2={curr.y}
-                              stroke={Palette.primaryTeal}
+                              stroke={Palette.primaryPurple}
                               strokeWidth={3}
                               strokeLinecap="round"
                             />
@@ -595,10 +626,10 @@ export default function SettingsScreen() {
                                     styles.inlineDotOuter,
                                     {
                                       backgroundColor: isSelected
-                                        ? Palette.primaryTealSoft
+                                        ? Palette.primaryPurpleSoft
                                         : theme.bgSurface,
                                       borderColor: isSelected
-                                        ? Palette.primaryTeal
+                                        ? Palette.primaryPurple
                                         : theme.borderStrong,
                                     },
                                   ]}
@@ -658,7 +689,7 @@ export default function SettingsScreen() {
                       onPress={handleSaveNewPattern}
                       style={[
                         styles.saveInlineBtn,
-                        { backgroundColor: Palette.primaryTeal },
+                        { backgroundColor: Palette.primaryPurple },
                       ]}
                     >
                       <Check size={15} color="#FFFFFF" strokeWidth={2.6} />
@@ -795,7 +826,7 @@ export default function SettingsScreen() {
                 <Text
                   style={[
                     styles.savedBannerText,
-                    { color: Palette.primaryTeal },
+                    { color: Palette.primaryPurple },
                   ]}
                 >
                   {lockSavedBanner}
@@ -854,8 +885,9 @@ export default function SettingsScreen() {
                     { color: theme.textSecondary },
                   ]}
                 >
-                  When off, the disguise only applies to your launcher/home
-                  screen icon, keeping Rewire inside.
+                  {Platform.OS === 'android'
+                    ? 'Add a disguised shortcut above. Remove the original Rewire shortcut from your home screen yourself if you want; the app drawer entry stays Rewire.'
+                    : 'iPhone uses the selected built-in disguise icon. The installed app name stays Rewire; custom names apply only inside the app.'}
                 </Text>
               </View>
 
@@ -888,7 +920,7 @@ export default function SettingsScreen() {
             </Text>
             {planSavedBanner ? (
               <Text
-                style={[styles.inlineSavedBadge, { color: Palette.primaryTeal }]}
+                style={[styles.inlineSavedBadge, { color: Palette.primaryPurple }]}
               >
                 ✓ Saved
               </Text>
@@ -914,12 +946,12 @@ export default function SettingsScreen() {
               <View
                 style={[
                   styles.rowIconWrap,
-                  { backgroundColor: Palette.primaryTealSoft },
+                  { backgroundColor: Palette.primaryPurpleSoft },
                 ]}
               >
                 <Sliders
                   size={17}
-                  color={Palette.primaryTeal}
+                  color={Palette.primaryPurple}
                   strokeWidth={2}
                 />
               </View>
@@ -968,10 +1000,10 @@ export default function SettingsScreen() {
                             styles.horizonChip,
                             {
                               backgroundColor: active
-                                ? Palette.primaryTealSoft
+                                ? Palette.primaryPurpleSoft
                                 : theme.bgSurfaceRaised,
                               borderColor: active
-                                ? Palette.primaryTeal
+                                ? Palette.primaryPurple
                                 : theme.borderSubtle,
                             },
                           ]}
@@ -979,7 +1011,7 @@ export default function SettingsScreen() {
                           <Award
                             size={14}
                             color={
-                              active ? Palette.primaryTeal : theme.textSecondary
+                              active ? Palette.primaryPurple : theme.textSecondary
                             }
                             strokeWidth={2}
                           />
@@ -988,7 +1020,7 @@ export default function SettingsScreen() {
                               styles.horizonChipDays,
                               {
                                 color: active
-                                  ? Palette.primaryTeal
+                                  ? Palette.primaryPurple
                                   : theme.textPrimary,
                               },
                             ]}
@@ -1027,10 +1059,10 @@ export default function SettingsScreen() {
                             styles.planToggleChip,
                             {
                               backgroundColor: active
-                                ? Palette.primaryTealSoft
+                                ? Palette.primaryPurpleSoft
                                 : theme.bgSurfaceRaised,
                               borderColor: active
-                                ? Palette.primaryTeal
+                                ? Palette.primaryPurple
                                 : theme.borderSubtle,
                             },
                           ]}
@@ -1038,7 +1070,7 @@ export default function SettingsScreen() {
                           {active && (
                             <Check
                               size={12}
-                              color={Palette.primaryTeal}
+                              color={Palette.primaryPurple}
                               strokeWidth={2.6}
                             />
                           )}
@@ -1047,7 +1079,7 @@ export default function SettingsScreen() {
                               styles.planToggleText,
                               {
                                 color: active
-                                  ? Palette.primaryTeal
+                                  ? Palette.primaryPurple
                                   : theme.textSecondary,
                               },
                             ]}
@@ -1078,10 +1110,10 @@ export default function SettingsScreen() {
                             styles.planToggleChip,
                             {
                               backgroundColor: active
-                                ? Palette.primaryTealSoft
+                                ? Palette.primaryPurpleSoft
                                 : theme.bgSurfaceRaised,
                               borderColor: active
-                                ? Palette.primaryTeal
+                                ? Palette.primaryPurple
                                 : theme.borderSubtle,
                             },
                           ]}
@@ -1089,7 +1121,7 @@ export default function SettingsScreen() {
                           {active && (
                             <Check
                               size={12}
-                              color={Palette.primaryTeal}
+                              color={Palette.primaryPurple}
                               strokeWidth={2.6}
                             />
                           )}
@@ -1098,7 +1130,7 @@ export default function SettingsScreen() {
                               styles.planToggleText,
                               {
                                 color: active
-                                  ? Palette.primaryTeal
+                                  ? Palette.primaryPurple
                                   : theme.textSecondary,
                               },
                             ]}
@@ -1176,6 +1208,18 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  preferenceRow: {
+    minHeight: 64,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  preferenceCopy: {
+    flex: 1,
+    gap: 2,
   },
   rowIconWrap: {
     width: 38,
@@ -1303,7 +1347,7 @@ const styles = StyleSheet.create({
   inlineStepNum: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: Palette.primaryTeal,
+    color: Palette.primaryPurple,
   },
   inlinePatternActions: {
     width: '100%',

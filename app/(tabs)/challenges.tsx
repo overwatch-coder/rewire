@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -94,23 +95,16 @@ function ChallengeCard({
       exiting={FadeOutUp.duration(160)}
       layout={LinearTransition.springify().damping(18).stiffness(200)}
     >
-      <Animated.View style={cardStyle}>
-        <Pressable
-          onPressIn={() => {
-            cardScale.value = withSpring(0.98, { damping: 18, stiffness: 300 });
-          }}
-          onPressOut={() => {
-            cardScale.value = withSpring(1, { damping: 16, stiffness: 260 });
-          }}
-          onPress={onToggle}
-          style={[
-            styles.challengeCard,
-            {
-              backgroundColor: theme.bgSurface,
-              borderColor: theme.borderSubtle,
-            },
-          ]}
-        >
+      <Animated.View
+        style={[
+          styles.challengeCard,
+          cardStyle,
+          {
+            backgroundColor: theme.bgSurface,
+            borderColor: theme.borderSubtle,
+          },
+        ]}
+      >
         <View style={styles.cardTopRow}>
           <View style={styles.cardIconAndTitle}>
             <View
@@ -152,7 +146,7 @@ function ChallengeCard({
                       backgroundColor:
                         item.category === 'detox'
                           ? 'rgba(239, 68, 68, 0.12)'
-                          : Palette.primaryTealSoft,
+                          : Palette.primaryPurpleSoft,
                     },
                   ]}
                 >
@@ -181,24 +175,39 @@ function ChallengeCard({
             </View>
           </View>
 
-          <Animated.View
-            style={[
-              styles.checkCircle,
-              {
-                backgroundColor: item.doneToday
-                  ? Palette.primaryPurple
-                  : 'transparent',
-                borderColor: item.doneToday
-                  ? Palette.primaryPurple
-                  : theme.borderStrong,
-              },
-              checkStyle,
-            ]}
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel={`${item.doneToday ? 'Undo' : 'Mark'} ${item.title} ${item.doneToday ? 'check-in' : 'complete today'}`}
+            accessibilityHint="Opens a confirmation before changing today's check-in. This is self-reported."
+            accessibilityState={{ checked: item.doneToday }}
+            onPressIn={() => {
+              cardScale.value = withSpring(0.99, { damping: 18, stiffness: 300 });
+            }}
+            onPressOut={() => {
+              cardScale.value = withSpring(1, { damping: 16, stiffness: 260 });
+            }}
+            onPress={onToggle}
+            style={styles.checkControl}
           >
-            {item.doneToday && (
-              <Check size={12} color="#FFFFFF" strokeWidth={3} />
-            )}
-          </Animated.View>
+            <Animated.View
+              style={[
+                styles.checkCircle,
+                {
+                  backgroundColor: item.doneToday
+                    ? Palette.primaryPurple
+                    : 'transparent',
+                  borderColor: item.doneToday
+                    ? Palette.primaryPurple
+                    : theme.borderStrong,
+                },
+                checkStyle,
+              ]}
+            >
+              {item.doneToday && (
+                <Check size={12} color="#FFFFFF" strokeWidth={3} />
+              )}
+            </Animated.View>
+          </Pressable>
         </View>
 
         {/* Progress Bar & Day Counter */}
@@ -240,7 +249,6 @@ function ChallengeCard({
             </Text>
           </View>
         </View>
-        </Pressable>
       </Animated.View>
     </Animated.View>
   );
@@ -270,20 +278,47 @@ export default function ChallengesScreen() {
   const milestoneDays = vaultState?.milestoneDays ?? 7;
 
   const toggleHabit = async (id: string) => {
-    await VaultService.triggerLightHaptic();
     if (!vaultState) return;
-    const nextHabits = vaultState.habits.map((h) => {
-      if (h.id !== id) return h;
-      const nextDone = !h.doneToday;
-      return {
-        ...h,
-        doneToday: nextDone,
-        progressDays: nextDone
-          ? Math.min(h.targetDays, h.progressDays + 1)
-          : Math.max(0, h.progressDays - 1),
-      };
-    });
-    await VaultService.saveState({ habits: nextHabits });
+    const habit = vaultState.habits.find((item) => item.id === id);
+    if (!habit) return;
+
+    const undoing = habit.doneToday;
+    Alert.alert(
+      undoing ? "Undo today's check-in?" : 'Did you complete this today?',
+      undoing
+        ? `This removes one day from ${habit.title}'s progress. You can check it in again later.`
+        : `This records a self-reported check-in for ${habit.title}. Rewire cannot verify the activity; you can undo the check-in later.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: undoing ? 'Undo check-in' : 'Yes, mark complete',
+          onPress: () => {
+            void (async () => {
+              try {
+                await VaultService.triggerLightHaptic();
+                const nextHabits = vaultState.habits.map((item) => {
+                  if (item.id !== id) return item;
+                  const nextDone = !item.doneToday;
+                  return {
+                    ...item,
+                    doneToday: nextDone,
+                    progressDays: nextDone
+                      ? Math.min(item.targetDays, item.progressDays + 1)
+                      : Math.max(0, item.progressDays - 1),
+                  };
+                });
+                await VaultService.saveState({ habits: nextHabits });
+              } catch {
+                Alert.alert(
+                  'Check-in not saved',
+                  'Your progress could not be updated. Please try again.'
+                );
+              }
+            })();
+          },
+        },
+      ]
+    );
   };
 
   const handleAddHabit = async () => {
@@ -295,9 +330,9 @@ export default function ChallengesScreen() {
       category: filter === 'detox' ? 'detox' : 'daily',
       title: trimmed,
       desc: 'Personal routine saved in your on-device vault',
-      progressDays: 1,
+      progressDays: 0,
       targetDays: vaultState.milestoneDays || 7,
-      doneToday: true,
+      doneToday: false,
     };
     await VaultService.saveState({
       habits: [added, ...vaultState.habits],
@@ -336,7 +371,7 @@ export default function ChallengesScreen() {
                 <View
                   style={[
                     styles.roadmapIconWrap,
-                    { backgroundColor: Palette.primaryTealSoft },
+                    { backgroundColor: Palette.primaryPurpleSoft },
                   ]}
                 >
                   <Award size={18} color={Palette.primaryPurple} strokeWidth={2.4} />
@@ -383,7 +418,7 @@ export default function ChallengesScreen() {
                           backgroundColor: reached
                             ? Palette.primaryPurple
                             : isTarget
-                              ? Palette.primaryTealSoft
+                              ? Palette.primaryPurpleSoft
                               : theme.bgSurfaceRaised,
                           borderColor: reached || isTarget
                             ? Palette.primaryPurple
@@ -508,7 +543,7 @@ export default function ChallengesScreen() {
               styles.addBoxCard,
               {
                 backgroundColor: theme.bgSurface,
-                borderColor: Palette.primaryTealBorder,
+                borderColor: Palette.primaryPurpleBorder,
               },
             ]}
           >
@@ -750,6 +785,13 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 13,
     borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkControl: {
+    width: 44,
+    height: 44,
+    margin: -9,
     alignItems: 'center',
     justifyContent: 'center',
   },

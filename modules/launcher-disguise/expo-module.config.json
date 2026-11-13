@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "LauncherDisguise.podspec",
+    "modules": ["LauncherDisguiseModule"]
+  },
+  "android": {
+    "modules": ["com.rewire.launcherdisguise.LauncherDisguiseModule"]
+  }
+}

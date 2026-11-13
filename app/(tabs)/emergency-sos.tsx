@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, G, Circle, Text as SvgText } from 'react-native-svg';
@@ -32,6 +33,7 @@ import Animated, {
   FadeIn,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
+import { useAudioPlayer } from 'expo-audio';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
@@ -124,6 +126,7 @@ function SpinWheelView({
   theme: any;
 }) {
   const wheelRotation = useSharedValue(0);
+  const wheelSound = useAudioPlayer(require('../../assets/audio/wheel-spin.wav'));
   const [isSpinning, setIsSpinning] = useState(false);
   const [landedGame, setLandedGame] = useState<GameMeta | null>(null);
 
@@ -135,6 +138,12 @@ function SpinWheelView({
     setIsSpinning(true);
     setLandedGame(null);
     await VaultService.triggerMediumHaptic();
+    try {
+      wheelSound.volume = 0.32;
+      void wheelSound.seekTo(0).then(() => wheelSound.play()).catch(() => {});
+    } catch {
+      // Keep the wheel playable if audio is unavailable.
+    }
 
     // Random target index from 0 to 14
     const targetIdx = Math.floor(Math.random() * NUM_SLICES);
@@ -365,7 +374,7 @@ function GameResultCard({
   return (
     <Animated.View entering={FadeIn.duration(280)} style={styles.resultContainer}>
       <View style={styles.resultHeaderRow}>
-        <View style={[styles.resultIconCircle, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.resultIconCircle, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Award size={24} color={Palette.primaryPurple} strokeWidth={2.4} />
         </View>
         <View style={styles.resultHeaderTexts}>
@@ -446,7 +455,7 @@ function GameResultCard({
 
         <Pressable
           onPress={onSpinAnother}
-          style={[styles.resultHalfBtn, { borderColor: Palette.primaryPurple, backgroundColor: Palette.primaryTealSoft }]}
+          style={[styles.resultHalfBtn, { borderColor: Palette.primaryPurple, backgroundColor: Palette.primaryPurpleSoft }]}
         >
           <Shuffle size={14} color={Palette.primaryPurple} strokeWidth={2.2} />
           <Text style={[styles.resultHalfBtnText, { color: Palette.primaryPurple }]}>Spin Another</Text>
@@ -557,7 +566,7 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
           {feedback || (isShowing ? 'Watch the sequence...' : `Repeat the pattern · Level ${level}/5`)}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             Level {level}
           </Text>
@@ -717,7 +726,7 @@ function GameChimpTest({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
           {feedback || (hidden ? `Tap next in order: #${nextExpected}` : 'Memorize positions, tap 1 to start')}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {levelCount} Numbers · {solvedCount} Solved
           </Text>
@@ -1011,7 +1020,7 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
           {feedback || (stage === 'memorize' ? 'Memorize security code!' : 'Type digits from memory')}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {level} Digits
           </Text>
@@ -1053,7 +1062,7 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
               style={({ pressed }) => [
                 styles.keypadKey,
                 {
-                  backgroundColor: pressed ? Palette.primaryTealSoft : theme.bgSurfaceSoft,
+                  backgroundColor: pressed ? Palette.primaryPurpleSoft : theme.bgSurfaceSoft,
                   borderColor: pressed ? Palette.primaryPurple : theme.borderSubtle,
                   borderWidth: pressed ? 2.5 : 1,
                   transform: [{ scale: pressed ? 0.92 : 1 }],
@@ -1178,7 +1187,7 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
           {feedback || (showing ? 'Memorize green path!' : `Trace path · Path ${score + 1}/5`)}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Solved
           </Text>
@@ -1300,7 +1309,7 @@ function GameStroop({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
           Tap INK COLOR · Round {round}/{TOTAL_ROUNDS}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Correct
           </Text>
@@ -1412,7 +1421,7 @@ function GameNBack({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
           Matches 1 step ago? Trial {trials}/{TOTAL_TRIALS}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Score
           </Text>
@@ -1530,7 +1539,7 @@ function GameMath({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
           Solve arithmetic rapidly · Round {round}/{TOTAL_ROUNDS}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Solved
           </Text>
@@ -1549,7 +1558,7 @@ function GameMath({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
             style={({ pressed }) => [
               styles.stroopBtn,
               {
-                backgroundColor: pressed ? Palette.primaryTealSoft : theme.bgSurfaceSoft,
+                backgroundColor: pressed ? Palette.primaryPurpleSoft : theme.bgSurfaceSoft,
                 borderColor: pressed ? Palette.primaryPurple : theme.borderMedium,
                 borderWidth: pressed ? 3 : 1.5,
                 transform: [{ scale: pressed ? 0.93 : 1 }],
@@ -1737,7 +1746,7 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
             {feedback || `Solve ${wordItem.word.length}-letter word · ${round}/${TARGET_WORDS}`}
           </Text>
         </View>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Solved
           </Text>
@@ -1783,7 +1792,7 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
                   backgroundColor: isUsed
                     ? theme.borderSubtle
                     : pressed
-                    ? Palette.primaryTealSoft
+                    ? Palette.primaryPurpleSoft
                     : theme.bgSurfaceSoft,
                   borderColor: isUsed
                     ? 'transparent'
@@ -1928,7 +1937,7 @@ function GameOddOne({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
           Round {round}/{TOTAL_ROUNDS} · Spot the single outlier!
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Found
           </Text>
@@ -1943,7 +1952,7 @@ function GameOddOne({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
             style={({ pressed }) => [
               styles.oddCell,
               {
-                backgroundColor: pressed ? Palette.primaryTealSoft : theme.bgSurfaceSoft,
+                backgroundColor: pressed ? Palette.primaryPurpleSoft : theme.bgSurfaceSoft,
                 borderColor: pressed ? Palette.primaryPurple : theme.borderSubtle,
                 borderWidth: pressed ? 2.5 : 1,
                 transform: [{ scale: pressed ? 0.90 : 1 }],
@@ -2039,7 +2048,7 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
           {isRunning ? `${timer}s left · Tap jumping target!` : 'Tap Start to hijack motor coordination'}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Hits
           </Text>
@@ -2300,7 +2309,7 @@ function GameGoNoGo({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
           {feedback || `Trial ${trial}/${TOTAL_TRIALS} · GREEN = TAP, RED = FREEZE`}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Pass
           </Text>
@@ -2419,7 +2428,7 @@ function GameSpeedSort({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
           Item {idx + 1}/{TOTAL_ITEMS} · Healthy Anchor or Trigger?
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Correct
           </Text>
@@ -2558,7 +2567,7 @@ function GameColorFlow({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
           {feedback || `Stage ${score + 1}/${TARGET_FLOWS} · Repeat the color sequence (${input.length}/${seq.length})`}
         </Text>
-        <View style={[styles.badgePill, { backgroundColor: Palette.primaryTealSoft }]}>
+        <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
             {score} Flows
           </Text>
@@ -2706,7 +2715,7 @@ function CenteredBreathWave({ theme }: { theme: any }) {
     phase === 'Inhale'
       ? Palette.primaryPurple
       : phase === 'Hold'
-      ? Palette.primaryTeal
+      ? Palette.primaryPurple
       : Palette.accentSuccess;
 
   return (
@@ -2775,12 +2784,34 @@ export default function EmergencySosScreen() {
   }, []);
 
   const handleUrgeDefeated = async () => {
-    await VaultService.triggerSuccessHaptic();
-    if (!loggedUrge) {
-      const currentCount = vaultState?.urgesPassed ?? 0;
-      await VaultService.saveState({ urgesPassed: currentCount + 1 });
+    try {
+      await VaultService.triggerSuccessHaptic();
+      if (!loggedUrge) {
+        const state = vaultState ?? await VaultService.loadState();
+        await VaultService.saveState({ urgesPassed: state.urgesPassed + 1 });
+      }
+      setLoggedUrge(true);
+    } catch {
+      Alert.alert(
+        'Urge check-in not saved',
+        'Your progress could not be updated. Please try again.'
+      );
     }
-    setLoggedUrge(true);
+  };
+
+  const requestLogUrgePassed = () => {
+    if (loggedUrge) return;
+    Alert.alert(
+      'Log this urge as passed?',
+      'This saves a self-reported check-in to your progress. Confirm only if the urge has passed for you.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Log as passed',
+          onPress: () => { void handleUrgeDefeated(); },
+        },
+      ]
+    );
   };
 
   const handleGameLanded = (gameId: GameId) => {
@@ -2849,7 +2880,7 @@ export default function EmergencySosScreen() {
             <View style={styles.activeGameHeader}>
               <View style={styles.activeGameTitles}>
                 <View style={styles.activeGameBadgeRow}>
-                  <View style={[styles.categoryPill, { backgroundColor: Palette.primaryTealSoft }]}>
+                  <View style={[styles.categoryPill, { backgroundColor: Palette.primaryPurpleSoft }]}>
                     <Text style={[styles.categoryPillText, { color: Palette.primaryPurple }]}>
                       {activeMeta.category} Challenge
                     </Text>
@@ -2885,105 +2916,105 @@ export default function EmergencySosScreen() {
               <GameSimon
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'chimp' && (
               <GameChimpTest
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'tileMatch' && (
               <GameTileMatch
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'digits' && (
               <GameDigits
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'path' && (
               <GamePathTrace
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'stroop' && (
               <GameStroop
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'nback' && (
               <GameNBack
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'math' && (
               <GameMath
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'scramble' && (
               <GameScramble
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'oddOne' && (
               <GameOddOne
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'tapper' && (
               <GameTargetRush
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'reflex' && (
               <GameReflex
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'goNoGo' && (
               <GameGoNoGo
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'speedSort' && (
               <GameSpeedSort
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
             {activeGameId === 'colorFlow' && (
               <GameColorFlow
                 theme={theme}
                 onSpinAnother={() => setViewState('wheel')}
-                onLogUrgePassed={handleUrgeDefeated}
+                onLogUrgePassed={requestLogUrgePassed}
               />
             )}
           </GlassCard>
@@ -2994,7 +3025,7 @@ export default function EmergencySosScreen() {
 
         {/* Victory Commit Button */}
         <Pressable
-          onPress={handleUrgeDefeated}
+          onPress={requestLogUrgePassed}
           style={[styles.victoryBtn, { backgroundColor: Palette.primaryPurple }]}
         >
           <ShieldCheck size={18} color="#FFFFFF" strokeWidth={2.4} />

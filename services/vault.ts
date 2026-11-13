@@ -71,6 +71,7 @@ export interface VaultState {
   customDisguiseName: string;
   customDisguiseIcon: DisguiseIconKey;
   inAppDisguiseHeader?: boolean;
+  hapticsEnabled: boolean;
   biometricsEnabled: boolean;
   lockMethod: LockMethod;
   vaultPin: string;
@@ -154,6 +155,7 @@ const DEFAULT_STATE: VaultState = {
   customDisguiseName: 'Weather',
   customDisguiseIcon: 'CloudSun',
   inAppDisguiseHeader: false,
+  hapticsEnabled: false,
   biometricsEnabled: true,
   lockMethod: 'biometric',
   vaultPin: '',
@@ -327,6 +329,7 @@ export const VaultService = {
           pinLockedUntil: parsed.pinLockedUntil ?? 0,
           customDisguiseName: parsed.customDisguiseName ?? 'Weather',
           customDisguiseIcon: parsed.customDisguiseIcon ?? 'CloudSun',
+          hapticsEnabled: parsed.hapticsEnabled === true,
         };
         memoryCache = merged;
         return merged;
@@ -488,16 +491,14 @@ export const VaultService = {
       });
 
       if (result.success) {
-        await Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Success
-        );
+        await this.triggerSuccessHaptic();
         return true;
       } else {
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        await this.triggerErrorHaptic();
         return false;
       }
     } catch {
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      await this.triggerErrorHaptic();
       return false;
     }
   },
@@ -554,30 +555,35 @@ export const VaultService = {
   },
 
   async triggerLightHaptic(): Promise<void> {
+    if (!memoryCache?.hapticsEnabled) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch {}
   },
 
   async triggerMediumHaptic(): Promise<void> {
+    if (!memoryCache?.hapticsEnabled) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
   },
 
   async triggerHeavyHaptic(): Promise<void> {
+    if (!memoryCache?.hapticsEnabled) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     } catch {}
   },
 
   async triggerErrorHaptic(): Promise<void> {
+    if (!memoryCache?.hapticsEnabled) return;
     try {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } catch {}
   },
 
   async triggerSuccessHaptic(): Promise<void> {
+    if (!memoryCache?.hapticsEnabled) return;
     try {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {}
