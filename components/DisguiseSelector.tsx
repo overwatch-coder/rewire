@@ -6,7 +6,6 @@ import {
   Pressable,
   StyleSheet,
   Platform,
-  Alert,
   Keyboard,
 } from 'react-native';
 import {
@@ -24,9 +23,10 @@ import {
   Folder,
   Sparkles,
 } from 'lucide-react-native';
-import Constants from 'expo-constants';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { VaultService, DisguiseIconKey, VaultState } from '@/services/vault';
+import { isRunningInExpoGo } from '@/services/runtime';
+import { BrandedNoticeModal, BrandedNotice } from '@/components/BrandedNoticeModal';
 
 export const DISGUISE_ICONS: {
   key: DisguiseIconKey;
@@ -93,7 +93,8 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
   const editingName = useRef(false);
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const runningInExpoGo = Constants.expoGoConfig != null;
+  const runningInExpoGo = isRunningInExpoGo();
+  const [notice, setNotice] = useState<BrandedNotice | null>(null);
 
   const persistDisguise = (patch: Partial<VaultState>) => {
     const nextSave = saveQueue.current.then(() => VaultService.saveState(patch));
@@ -104,20 +105,20 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
   const setIOSHomeIcon = async (iconName: string) => {
     if (Platform.OS !== 'ios') return;
     if (runningInExpoGo) {
-      Alert.alert(
-        'Home-screen icon unavailable',
-        'Expo Go cannot change the installed app icon. Install a Rewire development build to use this feature.'
-      );
+      setNotice({
+        title: 'Home screen icon unavailable',
+        message: 'Expo Go cannot change an installed app icon. Open the Rewire app you installed to use this feature.',
+      });
       return;
     }
     try {
       const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
       const changed = await LauncherDisguise.setAppIcon(iconName);
       if (!changed) {
-        Alert.alert('Home-screen icon unavailable', 'Install a Rewire iOS build that includes the selected icon to change the Home Screen image.');
+        setNotice({ title: 'Icon not available in this build', message: 'Install the latest Rewire app build with home screen icon support, then try again.' });
       }
     } catch {
-      Alert.alert('Home-screen icon could not change', 'Install the latest Rewire iOS build, then try selecting the icon again.');
+      setNotice({ title: 'Icon could not change', message: 'The installed app could not change its Home Screen icon. Install the latest Rewire app build and try again.' });
     }
   };
 
@@ -187,10 +188,10 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
 
   const handleAddShortcut = async () => {
     if (runningInExpoGo) {
-      Alert.alert(
-        'Shortcut unavailable',
-        'Expo Go cannot create Rewire shortcuts. Install a Rewire Android build to use this feature.'
-      );
+      setNotice({
+        title: 'Shortcut unavailable in Expo Go',
+        message: 'Expo Go cannot add Rewire shortcuts. Close Expo Go and open the Rewire app you installed, then choose this option again.',
+      });
       return;
     }
     const iconName = activeDecoy === 'Calculator'
@@ -203,18 +204,19 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
     try {
       const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
       const requested = LauncherDisguise.requestPinShortcut(activeInfo.name, iconName);
-      Alert.alert(
-        requested ? 'Shortcut request sent' : 'Home-screen shortcut unavailable',
-        requested
-          ? 'Confirm the Android prompt to add this shortcut. If you want only the disguise on your home screen, remove the original Rewire shortcut afterward. Rewire remains in your app drawer.'
-          : 'This launcher does not support pinned shortcuts, or this Android version is too old.'
-      );
+      setNotice({
+        title: requested ? 'Confirm the shortcut' : 'Shortcut not supported',
+        message: requested
+          ? 'Android will ask you to confirm adding this shortcut. Rewire remains in your app drawer; you can remove its existing Home Screen shortcut afterward.'
+          : 'This Home Screen launcher does not support pinned shortcuts on this device.',
+      });
     } catch {
-      Alert.alert('Shortcut unavailable', 'Build and install the Android app again to enable home-screen disguise shortcuts.');
+      setNotice({ title: 'Shortcut unavailable', message: 'This Rewire build could not request a Home Screen shortcut. Install the latest Android app build and try again.' });
     }
   };
 
   return (
+    <>
     <View style={styles.wrapper}>
       {/* Header Row: Clean plain text without badge box */}
       <View style={styles.headerRow}>
@@ -442,6 +444,8 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
         )}
       </View>
     </View>
+    <BrandedNoticeModal notice={notice} onDismiss={() => setNotice(null)} />
+    </>
   );
 }
 

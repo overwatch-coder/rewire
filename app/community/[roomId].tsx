@@ -1,12 +1,12 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
 import { ArrowLeft, Headphones } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
+import { isRunningInExpoGo } from '@/services/runtime';
 
-const runningInExpoGo = Constants.expoGoConfig != null;
+const runningInExpoGo = isRunningInExpoGo();
 
 export default function CommunityRoomScreen() {
   const { roomId } = useLocalSearchParams<{ roomId: string }>();
@@ -15,10 +15,10 @@ export default function CommunityRoomScreen() {
   if (runningInExpoGo || Platform.OS === 'web') {
     return (
       <RoomUnavailableScreen
-        title="Live rooms need a development build"
+        title="Live rooms need the Rewire app"
         message={
           runningInExpoGo
-            ? 'Expo Go does not include Rewire’s audio-room module. Install the Rewire development build to join spaces. The rest of the app remains available in Expo Go.'
+            ? 'This screen is open in Expo Go, which does not include Rewire’s audio-room support. Close Expo Go and open the Rewire app you installed to join a space.'
             : 'Audio rooms are available in the Rewire iOS and Android app.'
         }
         theme={theme}
@@ -28,8 +28,8 @@ export default function CommunityRoomScreen() {
 
   let nativeRoomModule: { CommunityRoomNative?: React.ComponentType<{ roomId: string }> } | null = null;
   try {
-    // Load the native WebRTC package only when this route is opened in a build
-    // that can contain its native module. Expo Go can then load other routes.
+    // Load native WebRTC only when this route is opened so other routes can
+    // still run in Expo Go.
     nativeRoomModule = require('@/components/CommunityRoomNative');
   } catch {
     nativeRoomModule = null;

@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path, G, Circle, Text as SvgText } from 'react-native-svg';
@@ -949,6 +950,8 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const [stage, setStage] = useState<'memorize' | 'recall' | 'win'>('memorize');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isFinished, setIsFinished] = useState(false);
+  const [isEntryFocused, setIsEntryFocused] = useState(false);
+  const inputRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
   const startRound = (len = level) => {
     let s = '';
@@ -956,6 +959,7 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     setTarget(s);
     setInput('');
     setStage('memorize');
+    setIsEntryFocused(false);
     setTimeout(() => setStage('recall'), 2200);
   };
 
@@ -963,14 +967,12 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     startRound(5);
   }, []);
 
-  const handleKey = async (num: string) => {
-    if (stage !== 'recall' || input.length >= target.length) return;
+  const handleEntry = async (entry: string) => {
+    if (stage !== 'recall' || entry.length !== target.length) return;
     await VaultService.triggerLightHaptic();
-    const next = input + num;
-    setInput(next);
+    setInput(entry);
 
-    if (next.length === target.length) {
-      if (next === target) {
+    if (entry === target) {
         await VaultService.triggerSuccessHaptic();
         if (level >= 8) {
           setIsFinished(true);
@@ -978,16 +980,23 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         }
         setLevel((l) => Math.min(8, l + 1));
         setStage('win');
-      } else {
+    } else {
         await VaultService.triggerErrorHaptic();
         setFeedback(`Mismatch! Target code was: ${target}`);
         setTimeout(() => {
           setFeedback(null);
           startRound(level);
         }, 1000);
-      }
     }
   };
+
+  useEffect(() => {
+    if (stage === 'recall') {
+      const focusTimer = setTimeout(() => inputRef.current?.focus(), 160);
+      return () => clearTimeout(focusTimer);
+    }
+    return undefined;
+  }, [stage]);
 
   if (isFinished) {
     return (
@@ -1035,6 +1044,38 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         </Text>
       </View>
 
+      {stage === 'recall' && (
+        <View style={[styles.numericEntryBox, { backgroundColor: theme.bgSurfaceSoft, borderColor: isEntryFocused ? Palette.primaryPurple : theme.borderSubtle }]}>
+          <TextInput
+            ref={inputRef}
+            value={input}
+            onChangeText={(value) => {
+              const digits = value.replace(/[^0-9]/g, '').slice(0, target.length);
+              setInput(digits);
+              if (digits.length === target.length) void handleEntry(digits);
+            }}
+            onFocus={() => setIsEntryFocused(true)}
+            onBlur={() => setIsEntryFocused(false)}
+            keyboardType="number-pad"
+            returnKeyType="done"
+            maxLength={target.length}
+            selectTextOnFocus={false}
+            accessibilityLabel={`Enter the ${target.length}-digit code from memory`}
+            placeholder={`Tap to enter ${target.length} digits`}
+            placeholderTextColor={theme.textMuted}
+            style={[styles.numericEntryInput, { color: theme.textPrimary }]}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear entered digits"
+            onPress={() => setInput('')}
+            style={[styles.clearEntryButton, { backgroundColor: theme.bgSurface }]}
+          >
+            <Text style={[styles.clearEntryText, { color: Palette.primaryPurple }]}>Clear</Text>
+          </Pressable>
+        </View>
+      )}
+
       {stage === 'win' ? (
         <View style={styles.gameFootRow}>
           <Pressable
@@ -1049,33 +1090,7 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
             </Text>
           </Pressable>
         </View>
-      ) : (
-        <View style={styles.keypad3x4}>
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => (
-            <Pressable
-              key={k}
-              onPress={() => {
-                if (k === 'C') setInput('');
-                else if (k === '⌫') setInput((p) => p.slice(0, -1));
-                else handleKey(k);
-              }}
-              style={({ pressed }) => [
-                styles.keypadKey,
-                {
-                  backgroundColor: pressed ? Palette.primaryPurpleSoft : theme.bgSurfaceSoft,
-                  borderColor: pressed ? Palette.primaryPurple : theme.borderSubtle,
-                  borderWidth: pressed ? 2.5 : 1,
-                  transform: [{ scale: pressed ? 0.92 : 1 }],
-                },
-              ]}
-            >
-              <Text style={[styles.keypadKeyText, { color: k === 'C' || k === '⌫' ? Palette.primaryPurple : theme.textPrimary }]}>
-                {k}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
+      ) : null}
 
       {level >= 6 && stage !== 'win' && (
         <Pressable onPress={() => setIsFinished(true)} style={styles.finishEarlyBtn}>
@@ -3302,7 +3317,7 @@ const styles = StyleSheet.create({
   },
   simonPad: {
     width: '47.5%',
-    height: 86,
+    height: 96,
     borderRadius: 16,
     borderWidth: 1.5,
     alignItems: 'center',
@@ -3322,7 +3337,7 @@ const styles = StyleSheet.create({
   },
   gridCell3x3: {
     width: '31%',
-    height: 68,
+    height: 76,
     borderRadius: 14,
     borderWidth: 1.5,
     alignItems: 'center',
@@ -3341,7 +3356,7 @@ const styles = StyleSheet.create({
   },
   tileCard: {
     width: '23%',
-    height: 56,
+    height: 64,
     borderRadius: 12,
     borderWidth: 1.5,
     alignItems: 'center',
@@ -3352,13 +3367,14 @@ const styles = StyleSheet.create({
   },
   codeDisplayBox: {
     width: '100%',
-    paddingVertical: 18,
+    minHeight: 76,
+    paddingVertical: 20,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,
   },
   bigCodeText: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: '800',
     letterSpacing: 4,
     fontVariant: ['tabular-nums'],
@@ -3373,16 +3389,44 @@ const styles = StyleSheet.create({
   },
   keypadKey: {
     width: '31%',
-    height: 44,
+    height: 58,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   keypadKeyText: {
-    fontSize: 16,
+    fontSize: 21,
     fontWeight: '700',
   },
+  numericEntryBox: {
+    width: '100%',
+    minHeight: 66,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  numericEntryInput: {
+    flex: 1,
+    minHeight: 62,
+    paddingVertical: 8,
+    fontSize: 25,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  clearEntryButton: {
+    minWidth: 56,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearEntryText: { fontSize: 14, fontWeight: '700' },
   pathGrid4x4: {
     width: '100%',
     flexDirection: 'row',
@@ -3392,7 +3436,7 @@ const styles = StyleSheet.create({
   },
   pathCell: {
     width: '22.5%',
-    height: 54,
+    height: 60,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',

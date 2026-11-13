@@ -3,6 +3,7 @@ import {
   View,
   Text,
   Pressable,
+  Modal,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -119,6 +120,16 @@ const MILESTONES = [
   },
 ];
 
+const CURFEW_TIMES = Array.from({ length: 25 }, (_, index) => 20 * 60 + index * 15);
+
+function formatCurfewTime(minutes: number) {
+  const dayMinutes = minutes % (24 * 60);
+  const hour24 = Math.floor(dayMinutes / 60);
+  const minute = dayMinutes % 60;
+  const hour12 = hour24 % 12 || 12;
+  return `${hour12}:${minute.toString().padStart(2, '0')} ${hour24 >= 12 ? 'PM' : 'AM'}`;
+}
+
 function AnimatedSegment({
   index,
   scrollX,
@@ -225,6 +236,8 @@ export default function PersonalSetupScreen() {
   ]);
   const [selectedMilestone, setSelectedMilestone] = useState<number>(7);
   const [curfewEnabled, setCurfewEnabled] = useState(true);
+  const [curfewTime, setCurfewTime] = useState(22 * 60 + 30);
+  const [showCurfewTimePicker, setShowCurfewTimePicker] = useState(false);
 
   const scrollX = useSharedValue((initialStep - 1) * (width || 390));
   const btnScale = useSharedValue(1);
@@ -309,7 +322,7 @@ export default function PersonalSetupScreen() {
           id: 'curfew',
           category: 'daily',
           title: 'Bedroom phone curfew',
-          desc: 'Leave phone charging outside bedroom at 10:30 PM',
+          desc: `Leave phone charging outside bedroom at ${formatCurfewTime(curfewTime)}`,
           progressDays: 7,
           targetDays: selectedMilestone,
           doneToday: curfewEnabled,
@@ -637,13 +650,7 @@ export default function PersonalSetupScreen() {
             </Text>
 
             {/* Bedroom Curfew Toggle */}
-            <Pressable
-              onPress={async () => {
-                await VaultService.triggerLightHaptic();
-                setCurfewEnabled(!curfewEnabled);
-              }}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: curfewEnabled }}
+            <View
               style={[
                 styles.curfewCard,
                 {
@@ -654,7 +661,7 @@ export default function PersonalSetupScreen() {
             >
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[styles.curfewTitle, { color: theme.textPrimary }]}>
-                  10:30 PM Bedroom Curfew
+                  {formatCurfewTime(curfewTime)} Bedroom Curfew
                 </Text>
                 <Text
                   style={[styles.curfewSub, { color: theme.textSecondary }]}
@@ -663,24 +670,35 @@ export default function PersonalSetupScreen() {
                 </Text>
               </View>
 
-              <View
-                style={[
-                  styles.checkCircle,
-                  {
-                    backgroundColor: curfewEnabled
-                      ? Palette.primaryPurple
-                      : 'transparent',
-                    borderColor: curfewEnabled
-                      ? Palette.primaryPurple
-                      : theme.borderStrong,
-                  },
-                ]}
-              >
-                {curfewEnabled && (
-                  <Check size={13} color="#FFFFFF" strokeWidth={2.8} />
-                )}
+              <View style={styles.curfewActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Choose curfew time. Currently ${formatCurfewTime(curfewTime)}`}
+                  onPress={() => setShowCurfewTimePicker(true)}
+                  style={[styles.curfewTimeButton, { backgroundColor: Palette.primaryPurpleSoft }]}
+                >
+                  <Text style={[styles.curfewTimeText, { color: Palette.primaryPurple }]}>Change</Text>
+                </Pressable>
+                <Pressable
+                  onPress={async () => {
+                    await VaultService.triggerLightHaptic();
+                    setCurfewEnabled(!curfewEnabled);
+                  }}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: curfewEnabled }}
+                  accessibilityLabel="Enable bedroom curfew routine"
+                  style={[
+                    styles.checkCircle,
+                    {
+                      backgroundColor: curfewEnabled ? Palette.primaryPurple : 'transparent',
+                      borderColor: curfewEnabled ? Palette.primaryPurple : theme.borderStrong,
+                    },
+                  ]}
+                >
+                  {curfewEnabled && <Check size={13} color="#FFFFFF" strokeWidth={2.8} />}
+                </Pressable>
               </View>
-            </Pressable>
+            </View>
           </View>
         </ScrollView>
       </Animated.ScrollView>
@@ -721,6 +739,51 @@ export default function PersonalSetupScreen() {
           </Pressable>
         </Animated.View>
       </View>
+      <Modal
+        visible={showCurfewTimePicker}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setShowCurfewTimePicker(false)}
+      >
+        <View style={styles.timePickerScrim}>
+          <View style={[styles.timePickerDialog, { backgroundColor: theme.bgSurface }]}>
+            <Text style={[styles.timePickerTitle, { color: theme.textPrimary }]}>Choose a curfew time</Text>
+            <Text style={[styles.timePickerHint, { color: theme.textSecondary }]}>Select a time from 8:00 PM to 2:00 AM.</Text>
+            <ScrollView style={styles.timeOptionsScroll} contentContainerStyle={styles.timeOptions}>
+              {CURFEW_TIMES.map((minutes) => {
+                const selected = curfewTime === minutes;
+                return (
+                  <Pressable
+                    key={minutes}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    onPress={() => setCurfewTime(minutes)}
+                    style={[
+                      styles.timeOption,
+                      {
+                        backgroundColor: selected ? Palette.primaryPurpleSoft : theme.bgCanvas,
+                        borderColor: selected ? Palette.primaryPurple : theme.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.timeOptionText, { color: selected ? Palette.primaryPurple : theme.textPrimary }]}>
+                      {formatCurfewTime(minutes)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowCurfewTimePicker(false)}
+              style={[styles.timeDoneButton, { backgroundColor: Palette.primaryPurple }]}
+            >
+              <Text style={styles.timeDoneText}>Use {formatCurfewTime(curfewTime)}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -933,6 +996,19 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
   },
+  curfewActions: { alignItems: 'center', gap: 10 },
+  curfewTimeButton: { minHeight: 40, paddingHorizontal: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  curfewTimeText: { fontSize: 13, fontWeight: '700' },
+  timePickerScrim: { flex: 1, justifyContent: 'center', paddingHorizontal: 22, backgroundColor: 'rgba(0,0,0,0.58)' },
+  timePickerDialog: { width: '100%', maxWidth: 420, maxHeight: '82%', alignSelf: 'center', padding: 20, borderRadius: 16, gap: 8 },
+  timePickerTitle: { fontSize: 19, lineHeight: 25, fontWeight: '700' },
+  timePickerHint: { fontSize: 14, lineHeight: 20 },
+  timeOptionsScroll: { flexGrow: 0, marginVertical: 8 },
+  timeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
+  timeOption: { width: '31%', minHeight: 46, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  timeOptionText: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  timeDoneButton: { minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  timeDoneText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   checkCircle: {
     width: 24,
     height: 24,
