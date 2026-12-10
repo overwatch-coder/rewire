@@ -191,7 +191,7 @@ export default function DashboardScreen() {
   const habits = (vaultState?.habits ?? []).slice(0, 3);
 
   const handleTogglePledge = async () => {
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     pledgeScale.value = withSequence(
       withSpring(0.95, { damping: 14, stiffness: 320 }),
       withSpring(1, { damping: 12, stiffness: 220 })
@@ -206,7 +206,7 @@ export default function DashboardScreen() {
   };
 
   const toggleHabit = async (id: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     await VaultService.saveState((current) => ({ habits: toggleHabitIn(current.habits, id) }));
   };
 

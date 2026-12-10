@@ -135,7 +135,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
   const handleSelectMode = async (
     mode: 'Rewire' | 'Calculator' | 'Notes' | 'Custom'
   ) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     await persistDisguise({ decoyIcon: mode });
     const iconName = mode === 'Calculator'
       ? 'Calculator'
@@ -171,7 +171,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
   };
 
   const handleSelectCustomIcon = async (iconKey: DisguiseIconKey) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (draftSaveTimer.current) clearTimeout(draftSaveTimer.current);
     draftSaveTimer.current = null;
     const iconLabel = DISGUISE_ICONS.find((item) => item.key === iconKey)?.label ?? 'Weather';

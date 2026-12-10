@@ -270,7 +270,7 @@ export default function PersonalSetupScreen() {
   };
 
   const toggleGoal = async (id: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (selectedGoals.includes(id)) {
       if (selectedGoals.length > 1) {
         setSelectedGoals(selectedGoals.filter((item) => item !== id));
@@ -281,7 +281,7 @@ export default function PersonalSetupScreen() {
   };
 
   const toggleTrigger = async (id: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (selectedTriggers.includes(id)) {
       if (selectedTriggers.length > 1) {
         setSelectedTriggers(selectedTriggers.filter((item) => item !== id));
@@ -292,7 +292,7 @@ export default function PersonalSetupScreen() {
   };
 
   const handleBack = async () => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (step > 1) {
       const prevStep = (step - 1) as 1 | 2 | 3;
       setStep(prevStep);
@@ -307,7 +307,7 @@ export default function PersonalSetupScreen() {
   };
 
   const handleContinue = async () => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (step < 3) {
       const nextStep = (step + 1) as 1 | 2 | 3;
       setStep(nextStep);
@@ -316,7 +316,7 @@ export default function PersonalSetupScreen() {
         animated: true,
       });
     } else {
-      await VaultService.triggerMediumHaptic();
+      void VaultService.triggerMediumHaptic();
 
       const generatedHabits: HabitItem[] = [
         {
@@ -683,7 +683,7 @@ export default function PersonalSetupScreen() {
                 </Pressable>
                 <Pressable
                   onPress={async () => {
-                    await VaultService.triggerLightHaptic();
+                    void VaultService.triggerLightHaptic();
                     setCurfewEnabled(!curfewEnabled);
                   }}
                   accessibilityRole="checkbox"

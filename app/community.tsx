@@ -154,7 +154,7 @@ export default function CommunityScreen() {
     setPosting(true);
     setPostError('');
     try {
-      await VaultService.triggerMediumHaptic();
+      void VaultService.triggerMediumHaptic();
       const daysClean = vaultState
         ? Math.max(0, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
         : 0;
@@ -171,7 +171,7 @@ export default function CommunityScreen() {
   const reactToStory = async (id: string, type: 'strength' | 'relate') => {
     const story = stories.find((item) => item.id === id);
     if ((type === 'strength' && story?.strengthSent) || (type === 'relate' && story?.related)) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     try {
       await CommunityApi.react(id, type);
     } catch (error) {

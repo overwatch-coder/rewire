@@ -296,7 +296,7 @@ export default function ChallengesScreen() {
           onPress: () => {
             void (async () => {
               try {
-                await VaultService.triggerLightHaptic();
+                void VaultService.triggerLightHaptic();
                 await VaultService.saveState((current) => ({ habits: toggleHabitIn(current.habits, id) }));
               } catch {
                 Alert.alert(
@@ -314,7 +314,7 @@ export default function ChallengesScreen() {
   const handleAddHabit = async () => {
     const trimmed = newHabitTitle.trim();
     if (!trimmed || !vaultState) return;
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     const added: HabitItem = {
       id: `custom-${Date.now()}`,
       category: filter === 'detox' ? 'detox' : 'daily',

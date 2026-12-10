@@ -180,7 +180,7 @@ export default function VaultLockScreen() {
     setUnlocked(true);
     setStatusError(false);
     setStatusMsg('Vault lock saved. Opening Rewire...');
-    await VaultService.triggerSuccessHaptic();
+    void VaultService.triggerSuccessHaptic();
     // Unlock first: the root layout leaves this screen once both are true.
     LockService.unlock();
     await VaultService.saveState({
@@ -203,7 +203,7 @@ export default function VaultLockScreen() {
     setBioScanning(true);
     setStatusError(false);
     setStatusMsg('Scanning Face ID / Fingerprint...');
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
 
     const ok = await VaultService.authenticateBiometrics(
       'Verify Biometric Lock for Rewire Vault'
@@ -222,7 +222,7 @@ export default function VaultLockScreen() {
           return;
         }
         setUnlocked(true);
-        await VaultService.triggerSuccessHaptic();
+        void VaultService.triggerSuccessHaptic();
         LockService.unlock();
       } else {
         setStatusError(true);
@@ -355,7 +355,7 @@ export default function VaultLockScreen() {
 
     if (isSetupFlow) {
       if (setupStep === 'primary') {
-        await VaultService.triggerLightHaptic();
+        void VaultService.triggerLightHaptic();
         setPendingPrimaryMethod('pattern');
         setPendingPattern(patternInput);
         setSetupStep('fallback_pin');
@@ -506,7 +506,7 @@ export default function VaultLockScreen() {
                 <Pressable
                   key={tab.key}
                   onPress={async () => {
-                    await VaultService.triggerLightHaptic();
+                    void VaultService.triggerLightHaptic();
                     setMethod(tab.key);
                     setStatusMsg('');
                     setStatusError(false);

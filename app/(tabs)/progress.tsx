@@ -86,7 +86,7 @@ export default function LogCalendarScreen() {
 
   // Store check-ins against the full local date so monthly dates do not collide.
   const handleSelectTodayMood = async (mood: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     await VaultService.saveState((current) => ({
       selectedMood: mood,
       moodByDay: { ...current.moodByDay, [todayDateKey]: mood },
@@ -96,13 +96,13 @@ export default function LogCalendarScreen() {
   // Safe inspection click: ONLY selects the day to view, NEVER removes progress or mutates slipDays!
   const handleInspectDay = async (day: number) => {
     if (day > currentDay) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setSelectedDay(day);
   };
 
   // Explicit action to restore a day to clean if it was marked as a slip
   const handleMarkDayClean = async () => {
-    await VaultService.triggerSuccessHaptic();
+    void VaultService.triggerSuccessHaptic();
     await VaultService.saveState((current) => ({
       slipDays: current.slipDays.filter((entry) => entry !== selectedDateKey),
       slipLogs: current.slipLogs.filter((entry) => entry.dateKey !== selectedDateKey),
@@ -111,7 +111,7 @@ export default function LogCalendarScreen() {
 
   // Explicit Save Slip Note from the Composer
   const handleSaveSlipLog = async () => {
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     const targetDay = selectedDay <= currentDay ? selectedDay : currentDay;
     const targetDate = new Date(today.getFullYear(), today.getMonth(), targetDay);
     const targetDateKey = makeDateKey(targetDate);

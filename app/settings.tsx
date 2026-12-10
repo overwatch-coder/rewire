@@ -102,7 +102,7 @@ export default function SettingsScreen() {
   const activeTriggers = vaultState?.triggers ?? ['Bed Curfew', 'Stress SOS'];
 
   const handleSelectLockMethod = async (method: LockMethod) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     const ready = method === 'pattern' ? LockService.hasPattern() : true;
     if (!ready) {
       setEditorTab('pattern');
@@ -127,7 +127,7 @@ export default function SettingsScreen() {
   };
 
   const handleToggleInlineNode = async (node: number) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setLockSavedBanner('');
     setDraftPattern((prev) =>
       prev.includes(node) ? prev : [...prev, node]
@@ -146,7 +146,7 @@ export default function SettingsScreen() {
       setLockSavedBanner('That could not be saved. Try again.');
       return;
     }
-    await VaultService.triggerSuccessHaptic();
+    void VaultService.triggerSuccessHaptic();
     setDraftPattern([]);
     setLockSavedBanner('Pattern saved');
   };
@@ -167,7 +167,7 @@ export default function SettingsScreen() {
       setLockSavedBanner('That could not be saved. Try again.');
       return;
     }
-    await VaultService.triggerSuccessHaptic();
+    void VaultService.triggerSuccessHaptic();
     setDraftPin('');
     setLockSavedBanner('Fallback passcode updated');
   };
@@ -180,13 +180,13 @@ export default function SettingsScreen() {
   };
 
   const handleSetMilestone = async (days: number) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     await VaultService.saveState({ milestoneDays: days });
     setPlanSavedBanner(`Target horizon updated to ${days} clean days`);
   };
 
   const handleToggleGoal = async (goal: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     const exists = activeGoals.includes(goal);
     if (exists && activeGoals.length <= 1) return;
     const next = exists
@@ -197,7 +197,7 @@ export default function SettingsScreen() {
   };
 
   const handleToggleTrigger = async (triggerId: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     const exists = activeTriggers.includes(triggerId);
     if (exists && activeTriggers.length <= 1) return;
     const next = exists
@@ -888,7 +888,7 @@ export default function SettingsScreen() {
 
             <Pressable
               onPress={async () => {
-                await VaultService.triggerLightHaptic();
+                void VaultService.triggerLightHaptic();
                 await VaultService.saveState({
                   inAppDisguiseHeader: !vaultState?.inAppDisguiseHeader,
                 });

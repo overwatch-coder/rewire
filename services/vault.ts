@@ -540,14 +540,14 @@ export const VaultService = {
       });
 
       if (result.success) {
-        await this.triggerSuccessHaptic();
+        void this.triggerSuccessHaptic();
         return true;
       } else {
-        await this.triggerErrorHaptic();
+        void this.triggerErrorHaptic();
         return false;
       }
     } catch {
-      await this.triggerErrorHaptic();
+      void this.triggerErrorHaptic();
       return false;
     }
   },

@@ -105,7 +105,7 @@ export default function ReflectGuideScreen() {
   const handleSend = async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setInput('');
     try {
       await sendExchange(trimmed);
@@ -123,7 +123,7 @@ export default function ReflectGuideScreen() {
   };
 
   const handleClearVaultNotes = async () => {
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     await VaultService.saveState({
       journalMessages: [
         {

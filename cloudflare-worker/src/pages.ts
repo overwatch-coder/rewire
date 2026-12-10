@@ -40,7 +40,7 @@ const RULES = `
 <li><b>No spam or selling.</b></li>
 </ul>
 <h2>Reporting and blocking</h2>
-<p>Tap the menu on any post or comment to report it or block the person. Reported posts disappear for you straight away, and we aim to review every report within 24 hours. We remove what breaks these rules and ban people who break them seriously or repeatedly.</p>`;
+<p>Tap the menu on any post, comment, audio space or person in a space to report or block. Reported posts disappear for you straight away, and we aim to review every report within 24 hours. We remove what breaks these rules and ban people who break them seriously or repeatedly.</p>`;
 
 const TERMS = `
 <h1>Terms of use</h1>
