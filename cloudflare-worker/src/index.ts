@@ -21,6 +21,8 @@ export interface Env {
   REALTIMEKIT_APP_ID?: string;
   REALTIMEKIT_API_TOKEN?: string;
   REALTIMEKIT_AUDIO_PRESET?: string;
+  /** Live audio rooms stay off unless this is exactly "true". */
+  SPACES_ENABLED?: string;
 }
 
 export interface PeerStory {
@@ -414,6 +416,13 @@ export default {
         }
       }));
       return jsonResponse({ stories: storiesWithInteractions });
+    }
+
+    // Fail closed: rooms stay paused until moderation controls ship.
+    if (/^\/api\/community\/spaces(?:\/|$)/.test(url.pathname) && env.SPACES_ENABLED !== 'true') {
+      return url.pathname === '/api/community/spaces' && request.method === 'GET'
+        ? jsonResponse({ spaces: [], available: false })
+        : jsonResponse({ error: 'Live spaces are paused while we add safety tools.' }, 503);
     }
 
     // Public, anonymous rooms. Room metadata is stored independently by ID to

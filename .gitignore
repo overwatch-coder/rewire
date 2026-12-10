@@ -44,3 +44,8 @@ modules/*/android/build/
 # Cloudflare Wrangler
 .wrangler/
 
+
+# build artifacts
+*.apk
+*.aab
+*.ipa

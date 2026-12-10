@@ -4,6 +4,10 @@ compatibility_date = "2024-09-23"
 workers_dev = true
 preview_urls = false
 
+[vars]
+# Live audio rooms are paused until moderation controls ship.
+SPACES_ENABLED = "false"
+
 [[routes]]
 pattern = "api.overwatchinc.me"
 custom_domain = true
