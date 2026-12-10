@@ -14,6 +14,35 @@ export interface PeerStory {
   relateCount: number;
   related: boolean;
   commentsCount?: number;
+  mine?: boolean;
+}
+
+export type CommunityTarget =
+  | { type: 'post' | 'space' | 'participant'; id: string }
+  | { type: 'comment'; id: string; postId: string };
+
+export interface BlockedPerson {
+  id: string;
+  handle: string;
+  createdAt: number;
+}
+
+export const REPORT_REASONS = [
+  { id: 'harassment', label: 'Harassment or hate' },
+  { id: 'sexual', label: 'Sexual or triggering' },
+  { id: 'minor', label: 'Involves someone under 18' },
+  { id: 'self-harm', label: 'Someone may be at risk' },
+  { id: 'personal-info', label: 'Shares personal details' },
+  { id: 'spam', label: 'Spam or selling' },
+  { id: 'other', label: 'Something else' },
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number]['id'];
+
+/** Carries a message from the server that is written to be shown to people. */
+export class CommunityError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+  }
 }
 
 export interface CommunitySpace {
@@ -21,6 +50,8 @@ export interface CommunitySpace {
   title: string;
   description: string;
   createdAt: number;
+  expiresAt?: number;
+  mine?: boolean;
 }
 
 export interface CommunityComment {
@@ -30,6 +61,7 @@ export interface CommunityComment {
   createdAt: number;
   reactionCount: number;
   reacted: boolean;
+  mine?: boolean;
 }
 
 export interface StoryInteractions {
@@ -45,6 +77,7 @@ export interface StoryInteractions {
 export const CLOUDFLARE_WORKER_URL: string | null =
   'https://api.overwatchinc.me';
 
+const TIMEOUT_MS = 15_000;
 const STORY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 class CommunityApiService {
@@ -79,19 +112,30 @@ class CommunityApiService {
     const baseUrl = this.getBaseUrl();
     if (!baseUrl) throw new Error('Community spaces are unavailable while offline.');
     const identityHeaders = await getCommunityIdentityHeaders();
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...identityHeaders, ...init?.headers },
-    });
-    const data = await response.json().catch(() => ({})) as T & { error?: string };
-    if (!response.ok) throw new Error(data.error || `Community request failed (${response.status}).`);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    let response: Response;
+    let data: T & { error?: string; code?: string };
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', ...identityHeaders, ...init?.headers },
+        signal: controller.signal,
+      });
+      data = await response.json().catch(() => ({})) as typeof data;
+    } catch {
+      throw new CommunityError('The community can’t be reached. Check your connection and try again.', 0);
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!response.ok) throw new CommunityError(data.error || 'Something went wrong. Please try again.', response.status, data.code);
     return data;
   }
 
-  async getSpaces(search = ''): Promise<CommunitySpace[]> {
+  async getSpaces(search = ''): Promise<{ spaces: CommunitySpace[]; available: boolean }> {
     const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-    const response = await this.requestJson<{ spaces: CommunitySpace[] }>(`/api/community/spaces${query}`);
-    return Array.isArray(response.spaces) ? response.spaces : [];
+    const response = await this.requestJson<{ spaces: CommunitySpace[]; available?: boolean }>(`/api/community/spaces${query}`);
+    return { spaces: Array.isArray(response.spaces) ? response.spaces : [], available: response.available !== false };
   }
 
   async createSpace(title: string, description: string): Promise<CommunitySpace> {
@@ -117,21 +161,14 @@ class CommunityApiService {
 
   /** Loads the latest posts. Rejects when the community cannot be reached. */
   async getStories(filter: string = 'all'): Promise<PeerStory[]> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    try {
-      const data = await this.requestJson<{ stories: PeerStory[] }>(
-        `/api/community/stories?filter=${encodeURIComponent(filter)}`,
-        { signal: controller.signal },
-      );
-      const cutoff = Date.now() - STORY_TTL_MS;
-      this.setStories((Array.isArray(data.stories) ? data.stories : []).filter((story) =>
-        typeof story?.id === 'string' && Number.isFinite(story.createdAt) && (story.createdAt as number) >= cutoff
-      ));
-      return this.stories;
-    } finally {
-      clearTimeout(timeout);
-    }
+    const data = await this.requestJson<{ stories: PeerStory[] }>(
+      `/api/community/stories?filter=${encodeURIComponent(filter)}`,
+    );
+    const cutoff = Date.now() - STORY_TTL_MS;
+    this.setStories((Array.isArray(data.stories) ? data.stories : []).filter((story) =>
+      typeof story?.id === 'string' && Number.isFinite(story.createdAt) && (story.createdAt as number) >= cutoff
+    ));
+    return this.stories;
   }
 
   async postCheckIn(body: string, daysClean: number): Promise<PeerStory> {
@@ -141,6 +178,37 @@ class CommunityApiService {
     });
     this.setStories([story, ...this.stories]);
     return story;
+  }
+
+  async report(target: CommunityTarget, reason: ReportReason): Promise<void> {
+    await this.requestJson('/api/community/reports', {
+      method: 'POST',
+      body: JSON.stringify({ type: target.type, id: target.id, reason }),
+    });
+  }
+
+  async block(target: CommunityTarget): Promise<void> {
+    await this.requestJson('/api/community/blocks', {
+      method: 'POST',
+      body: JSON.stringify({ type: target.type, id: target.id }),
+    });
+  }
+
+  async getBlocks(): Promise<BlockedPerson[]> {
+    return (await this.requestJson<{ blocks: BlockedPerson[] }>('/api/community/blocks')).blocks;
+  }
+
+  async unblock(id: string): Promise<void> {
+    await this.requestJson(`/api/community/blocks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** Deletes a post or comment, or closes a space. */
+  async deleteMine(target: CommunityTarget): Promise<void> {
+    const id = encodeURIComponent(target.id);
+    const path = target.type === 'comment' ? `stories/${encodeURIComponent(target.postId)}/comments/${id}`
+      : target.type === 'space' ? `spaces/${id}`
+      : `stories/${id}`;
+    await this.requestJson(`/api/community/${path}`, { method: 'DELETE' });
   }
 
   /** Permanently removes every post, comment and reaction made by this installation. */

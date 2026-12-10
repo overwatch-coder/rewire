@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { PRIVACY_URL, RULES_URL, TERMS_URL } from '@/constants/links';
 import { Palette, useResolveTheme } from '@/constants/Theme';
+import { confirmAndEraseEverything } from '@/services/eraseData';
 import { isAdult, isPlausibleBirth } from '@/services/age';
 import { VaultService, VaultState } from '@/services/vault';
 
@@ -36,6 +37,12 @@ export default function AgeCheckScreen() {
     if (adult) router.replace(onboarded ? '/' : '/onboarding');
   };
 
+  // Secure storage outlives uninstalling on iPhone, so this is also the only
+  // way back for an adult who mistyped their year.
+  const eraseAll = async () => {
+    if (await confirmAndEraseEverything()) router.replace('/');
+  };
+
   const inputStyle = [
     styles.input,
     { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle, color: theme.textPrimary },
@@ -52,6 +59,9 @@ export default function AgeCheckScreen() {
           </Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/support')} style={styles.primary}>
             <Text style={styles.primaryText}>Get support</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={eraseAll} style={styles.secondary}>
+            <Text style={styles.secondaryText}>Erase my data</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -117,6 +127,8 @@ const styles = StyleSheet.create({
   month: { width: 92 },
   error: { color: Palette.accentDanger, fontSize: 13.5, fontWeight: '600' },
   primary: { minHeight: 52, marginTop: 4, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.primaryPurple },
+  secondary: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  secondaryText: { color: Palette.accentDanger, fontSize: 15, fontWeight: '600' },
   primaryText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   legal: { fontSize: 12.5, lineHeight: 18 },
   link: { color: Palette.primaryPurple, fontWeight: '600' },

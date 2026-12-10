@@ -1,4 +1,3 @@
-import '../global.css';
 import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -142,6 +141,7 @@ function RootLayoutNav() {
               fullScreenGestureEnabled: true,
             }}
           />
+          <Stack.Screen name="blocked" />
           <Stack.Screen
             name="settings"
             options={{

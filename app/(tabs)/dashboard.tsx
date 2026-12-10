@@ -141,13 +141,8 @@ export default function DashboardScreen() {
 
     const unsub = VaultService.subscribe((s) => {
       setVaultState(s);
-      const elapsedSec = Math.max(
-        0,
-        Math.floor((Date.now() - s.streakStartTimestamp) / 1000)
-      );
-      const days = Math.max(1, Math.floor(elapsedSec / 86400));
-      const target = s.milestoneDays || 7;
-      const progressRatio = Math.min(1, Math.max(0.12, days / target));
+      const days = Math.max(0, Date.now() - s.streakStartTimestamp) / 86400000;
+      const progressRatio = Math.min(1, days / (s.milestoneDays || 7));
       arcOffset.value = withTiming(circumference * (1 - progressRatio), {
         duration: 900,
         easing: Easing.out(Easing.cubic),
@@ -290,7 +285,7 @@ export default function DashboardScreen() {
 
             {/* Liquid Radial Progress Ring */}
             <Animated.View style={[styles.ringWrapper, animatedRingStyle]}>
-              <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+              <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={styles.ringFromTop}>
                 <Defs>
                   {/* Glowing Liquid Gradient for Streak Ring */}
                   <LinearGradient id="liquidProgressGrad" x1="0" y1="0" x2="1" y2="1">
@@ -732,6 +727,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 4,
   },
+  ringFromTop: { transform: [{ rotate: '-90deg' }] },
   ringCenter: {
     position: 'absolute',
     alignItems: 'center',

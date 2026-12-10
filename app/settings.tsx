@@ -1177,6 +1177,7 @@ export default function SettingsScreen() {
           <View style={[styles.groupCard, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
             {([
               { title: 'Get support', onPress: () => router.push('/support') },
+              { title: 'Blocked people', onPress: () => router.push('/blocked') },
               { title: 'Privacy policy', url: PRIVACY_URL },
               { title: 'Community rules', url: RULES_URL },
               { title: 'Terms', url: TERMS_URL },
