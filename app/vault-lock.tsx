@@ -29,12 +29,12 @@ import Animated, {
   FadeIn,
   FadeInDown,
 } from 'react-native-reanimated';
-import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import {
   DisguiseSelector,
   getActiveDisguiseInfo,
 } from '@/components/DisguiseSelector';
+import { isPredictablePin, LockService } from '@/services/lock';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
 
 // Explicit 3x3 rows so flex-wrap / border widths never clip column 3
@@ -85,18 +85,10 @@ function getHitNode(x: number, y: number): number | null {
 }
 
 export default function VaultLockScreen() {
-  const router = useRouter();
-  const params = useLocalSearchParams<{
-    mode?: string;
-    from?: string;
-    tab?: string;
-  }>();
   const { theme } = useResolveTheme();
 
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
-  const [method, setMethod] = useState<LockMethod>(
-    (params.tab as LockMethod) || 'biometric'
-  );
+  const [method, setMethod] = useState<LockMethod>('biometric');
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [statusError, setStatusError] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
@@ -125,27 +117,19 @@ export default function VaultLockScreen() {
     height: GRID_SIZE,
   });
 
-  const isFromSettings =
-    params.from === 'settings' || params.mode === 'change';
-  const isSetupFlow =
-    params.mode === 'setup' ||
-    params.mode === 'change' ||
-    (vaultState !== null && (!vaultState.lockConfigured || !vaultState.passcodeConfigured));
-  const isUnlockMode = !isFromSettings && !isSetupFlow;
+  // Derived from stored state only. A link or route param must never be able to
+  // put a configured vault back into setup.
+  const isSetupFlow = vaultState !== null && !LockService.hasPin();
+  const isUnlockMode = !isSetupFlow;
+  const busyRef = useRef(false);
 
   const [setupStep, setSetupStep] = useState<'primary' | 'fallback_pin'>('primary');
   const [pendingPrimaryMethod, setPendingPrimaryMethod] = useState<LockMethod>('biometric');
   const [pendingPattern, setPendingPattern] = useState<number[] | null>(null);
 
-  const hasPattern = Boolean(
-    vaultState?.patternConfigured ||
-    (vaultState?.vaultPattern && vaultState.vaultPattern.length >= 4)
-  );
+  const hasPattern = LockService.hasPattern();
   const hasBiometrics = Boolean(vaultState?.biometricsEnabled);
-  const hasPasscode = Boolean(
-    vaultState?.passcodeConfigured ||
-    (vaultState?.vaultPin && vaultState.vaultPin.length === 4)
-  );
+  const hasPasscode = LockService.hasPin();
 
   const pulseScale = useSharedValue(1);
   const pulseOpacity = useSharedValue(0.35);
@@ -153,10 +137,8 @@ export default function VaultLockScreen() {
   useEffect(() => {
     const unsub = VaultService.subscribe((s) => {
       setVaultState(s);
-      if (!params.tab) {
-        setMethod(s.lockMethod || 'biometric');
-      }
     });
+    VaultService.loadState().then((s) => setMethod(s.lockMethod || 'biometric')).catch(() => {});
 
     pulseScale.value = withRepeat(
       withSequence(
@@ -183,28 +165,26 @@ export default function VaultLockScreen() {
     opacity: pulseOpacity.value,
   }));
 
-  const completeUnlockAndProceed = async (patch?: Partial<VaultState>) => {
-    await VaultService.saveState({
-      lockConfigured: true,
-      lockMethod: method,
-      ...patch,
-    });
-    VaultService.setSessionUnlocked(true);
+  const finishSetup = async (pin: string) => {
+    await LockService.setCredentials({ pin, pattern: pendingPattern ?? undefined });
     setUnlocked(true);
     setStatusError(false);
-    setStatusMsg(
-      isFromSettings
-        ? 'Lock updated · Returning to Settings...'
-        : 'Vault verified · Entering Rewire...'
-    );
+    setStatusMsg('Vault lock saved. Opening Rewire...');
     await VaultService.triggerSuccessHaptic();
-    setTimeout(() => {
-      if (isFromSettings) {
-        router.replace('/settings' as any);
-      } else {
-        router.replace('/(tabs)/dashboard' as any);
-      }
-    }, 350);
+    // Unlock first: the root layout leaves this screen once both are true.
+    LockService.unlock();
+    await VaultService.saveState({
+      lockConfigured: true,
+      lockMethod: pendingPrimaryMethod,
+      biometricsEnabled: pendingPrimaryMethod === 'biometric',
+    });
+  };
+
+  const showLockout = (lockedUntil: number) => {
+    const seconds = Math.ceil((lockedUntil - Date.now()) / 1000);
+    const wait = seconds > 90 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`;
+    setStatusError(true);
+    setStatusMsg(`Too many attempts. Try again in ${wait}.`);
   };
 
   // 1. Biometric handler
@@ -231,7 +211,9 @@ export default function VaultLockScreen() {
           setStatusError(false);
           return;
         }
-        await completeUnlockAndProceed({ biometricsEnabled: true });
+        setUnlocked(true);
+        await VaultService.triggerSuccessHaptic();
+        LockService.unlock();
       } else {
         setStatusError(true);
         setStatusMsg('Biometric scan canceled. Try again or use PIN/Pattern.');
@@ -241,50 +223,42 @@ export default function VaultLockScreen() {
 
   // 2. PIN handler
   const handlePinDigit = async (digit: string) => {
-    if (unlocked || pinInput.length >= 4) return;
-    const lockedUntil = vaultState?.pinLockedUntil ?? 0;
-    if (lockedUntil > Date.now()) {
-      setStatusError(true);
-      setStatusMsg(`Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)} seconds.`);
-      return;
-    }
+    if (unlocked || busyRef.current || pinInput.length >= 4) return;
     await VaultService.triggerLightHaptic();
     const next = pinInput + digit;
     setPinInput(next);
     setStatusError(false);
+    if (next.length < 4) return;
 
-    if (next.length === 4) {
+    busyRef.current = true;
+    try {
       if (isSetupFlow) {
-        if (/^(\d)\1{3}$/.test(next) || /^(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210)$/.test(next)) {
+        if (isPredictablePin(next)) {
           setStatusError(true);
           setStatusMsg('Choose a less predictable 4-digit passcode.');
-          setTimeout(() => setPinInput(''), 450);
+        } else {
+          await finishSetup(next);
           return;
         }
-        await completeUnlockAndProceed({
-          vaultPin: next,
-          passcodeConfigured: true,
-          lockMethod: pendingPrimaryMethod,
-          vaultPattern: pendingPattern ?? vaultState?.vaultPattern ?? [],
-          patternConfigured: pendingPrimaryMethod === 'pattern' || Boolean(vaultState?.patternConfigured),
-          biometricsEnabled: pendingPrimaryMethod === 'biometric' || Boolean(vaultState?.biometricsEnabled),
-          lockConfigured: true,
-        });
       } else {
-        const savedPin = vaultState?.vaultPin || '';
-        if (next === savedPin) {
-          await VaultService.resetPinFailures();
-          await completeUnlockAndProceed();
-        } else {
-          const failure = await VaultService.recordPinFailure();
+        const result = await LockService.verifyPin(next);
+        if (result.ok) {
+          setUnlocked(true);
+          return;
+        }
+        if (result.lockedUntil > Date.now()) showLockout(result.lockedUntil);
+        else {
           setStatusError(true);
-          setStatusMsg(failure.lockedUntil > Date.now()
-            ? 'Too many attempts. Passcode entry is locked for 60 seconds.'
-            : 'Incorrect passcode. Try again or use your other configured unlock method.');
-          setTimeout(() => setPinInput(''), 450);
+          setStatusMsg('Incorrect passcode. Try again.');
         }
       }
+    } catch {
+      setStatusError(true);
+      setStatusMsg('That could not be saved on this device. Try again.');
+    } finally {
+      busyRef.current = false;
     }
+    setTimeout(() => setPinInput(''), 450);
   };
 
   const handlePinBackspace = async () => {
@@ -376,29 +350,28 @@ export default function VaultLockScreen() {
         setStatusError(false);
         return;
       }
-      await completeUnlockAndProceed({ vaultPattern: patternInput });
     } else {
-      if ((vaultState?.pinLockedUntil ?? 0) > Date.now()) {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      try {
+        const result = await LockService.verifyPattern(patternInput);
+        if (result.ok) {
+          setUnlocked(true);
+          return;
+        }
+        if (result.lockedUntil > Date.now()) showLockout(result.lockedUntil);
+        else {
+          setStatusError(true);
+          setStatusMsg('Incorrect pattern. Try again.');
+        }
+      } catch {
         setStatusError(true);
-        setStatusMsg(`Too many attempts. Try again in ${Math.ceil(((vaultState?.pinLockedUntil ?? 0) - Date.now()) / 1000)} seconds.`);
-        return;
+        setStatusMsg('The vault could not be checked. Try again.');
+      } finally {
+        busyRef.current = false;
       }
-      const saved = vaultState?.vaultPattern ?? [];
-      const matches =
-        saved.length === patternInput.length &&
-        saved.every((val, i) => val === patternInput[i]);
-      if (matches) {
-        await VaultService.resetPinFailures();
-        await completeUnlockAndProceed();
-      } else {
-        const failure = await VaultService.recordPinFailure();
-        patternRef.current = [];
-        setPatternInput([]);
-        setStatusError(true);
-        setStatusMsg(failure.lockedUntil > Date.now()
-          ? 'Too many attempts. Unlock is paused for 60 seconds.'
-          : 'Incorrect pattern. Try again or use another configured unlock method.');
-      }
+      patternRef.current = [];
+      setPatternInput([]);
     }
   };
 
@@ -416,30 +389,6 @@ export default function VaultLockScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Optional Back to Settings header when opened from Settings */}
-        {isFromSettings && (
-          <Pressable
-            onPress={() => {
-              VaultService.triggerLightHaptic();
-              router.replace('/settings' as any);
-            }}
-            style={[
-              styles.backToSettingsBtn,
-              {
-                backgroundColor: theme.bgSurface,
-                borderColor: theme.borderSubtle,
-              },
-            ]}
-          >
-            <ArrowLeft size={16} color={theme.textPrimary} strokeWidth={2} />
-            <Text
-              style={[styles.backToSettingsText, { color: theme.textPrimary }]}
-            >
-              Back to Settings
-            </Text>
-          </Pressable>
-        )}
-
         {/* Top Heading */}
         <Animated.View
           entering={FadeInDown.duration(280)}
@@ -470,10 +419,8 @@ export default function VaultLockScreen() {
               isUnlockMode && { textAlign: 'center' },
             ]}
           >
-            {isFromSettings
-              ? 'Update your vault lock.'
-              : isSetupFlow
-                ? setupStep === 'fallback_pin'
+            {isSetupFlow
+              ? setupStep === 'fallback_pin'
                   ? 'Set fallback passcode.'
                   : 'Set up your vault lock.'
                 : `Unlock ${disguise.name}.`}
@@ -485,10 +432,8 @@ export default function VaultLockScreen() {
               isUnlockMode && { textAlign: 'center' },
             ]}
           >
-            {isFromSettings
-              ? 'Update your preferred lock method to protect your local data.'
-              : isSetupFlow
-                ? setupStep === 'fallback_pin'
+            {isSetupFlow
+              ? setupStep === 'fallback_pin'
                   ? 'Passcode is your safe backup if Face ID, Fingerprint, or Pattern is unavailable.'
                   : 'Choose Face ID/Fingerprint or Pattern as your primary lock.'
                 : method === 'biometric'
@@ -617,9 +562,7 @@ export default function VaultLockScreen() {
               >
                 <ScanFace size={18} color="#FFFFFF" strokeWidth={2.3} />
                 <Text style={styles.primaryActionText}>
-                  {isFromSettings
-                    ? 'Save Biometric Lock & Return'
-                    : isSetupFlow
+                  {isSetupFlow
                       ? 'Verify Biometrics & Continue'
                       : 'Unlock with Face ID / Fingerprint'}
                 </Text>
@@ -815,9 +758,7 @@ export default function VaultLockScreen() {
                       },
                     ]}
                   >
-                    {isFromSettings
-                      ? 'Save Pattern & Return'
-                      : isSetupFlow
+                    {isSetupFlow
                         ? 'Confirm Pattern & Continue'
                         : 'Unlock with Pattern'}
                   </Text>
@@ -1080,20 +1021,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexGrow: 1,
     paddingBottom: 40,
-  },
-  backToSettingsBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  backToSettingsText: {
-    fontSize: 13,
-    fontWeight: '600',
   },
   headerBlock: {
     gap: 7,

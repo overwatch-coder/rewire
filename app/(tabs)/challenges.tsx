@@ -30,6 +30,7 @@ import Animated, {
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
+import { toggleHabit as toggleHabitIn } from '@/services/habits';
 import { VaultService, HabitItem, VaultState } from '@/services/vault';
 
 type FilterType = 'all' | 'daily' | 'detox';
@@ -271,10 +272,10 @@ export default function ChallengesScreen() {
   const habits = vaultState?.habits ?? [];
   const daysClean = vaultState
     ? Math.max(
-        1,
+        0,
         Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000)
       )
-    : 7;
+    : 0;
   const milestoneDays = vaultState?.milestoneDays ?? 7;
 
   const toggleHabit = async (id: string) => {
@@ -296,18 +297,7 @@ export default function ChallengesScreen() {
             void (async () => {
               try {
                 await VaultService.triggerLightHaptic();
-                const nextHabits = vaultState.habits.map((item) => {
-                  if (item.id !== id) return item;
-                  const nextDone = !item.doneToday;
-                  return {
-                    ...item,
-                    doneToday: nextDone,
-                    progressDays: nextDone
-                      ? Math.min(item.targetDays, item.progressDays + 1)
-                      : Math.max(0, item.progressDays - 1),
-                  };
-                });
-                await VaultService.saveState({ habits: nextHabits });
+                await VaultService.saveState((current) => ({ habits: toggleHabitIn(current.habits, id) }));
               } catch {
                 Alert.alert(
                   'Check-in not saved',
@@ -334,9 +324,7 @@ export default function ChallengesScreen() {
       targetDays: vaultState.milestoneDays || 7,
       doneToday: false,
     };
-    await VaultService.saveState({
-      habits: [added, ...vaultState.habits],
-    });
+    await VaultService.saveState((current) => ({ habits: [added, ...current.habits] }));
     setNewHabitTitle('');
     setShowAddBox(false);
   };

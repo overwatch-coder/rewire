@@ -366,19 +366,6 @@ export default function OnboardingWalkthroughScreen() {
             </Text>
           </Pressable>
         </Animated.View>
-
-        <Pressable
-          onPress={async () => {
-            await VaultService.triggerLightHaptic();
-            router.push('/vault-lock' as any);
-          }}
-          style={styles.unlockLinkRow}
-        >
-          <Lock size={13} color={theme.textMuted} strokeWidth={2} />
-          <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>
-            Already set up? Unlock Vault
-          </Text>
-        </Pressable>
       </View>
     </SafeAreaView>
   );

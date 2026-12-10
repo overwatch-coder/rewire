@@ -18,7 +18,7 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { BottomDock } from '@/components/BottomDock';
 import { VaultService, VaultState } from '@/services/vault';
-import { CommunityApi, CommunityComment, CommunitySpace, StoryInteractions } from '@/services/communityApi';
+import { CommunityApi, CommunityComment, CommunitySpace, PeerStory, StoryInteractions } from '@/services/communityApi';
 
 type StoryFilter = 'all' | 'week1' | 'milestones';
 const FILTERS: { key: StoryFilter; label: string }[] = [
@@ -31,6 +31,7 @@ export default function CommunityScreen() {
   const router = useRouter();
   const { theme } = useResolveTheme();
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const [allStories, setAllStories] = useState<PeerStory[]>([]);
   const [spaces, setSpaces] = useState<CommunitySpace[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<StoryFilter>('all');
   const [checkInText, setCheckInText] = useState('');
@@ -66,19 +67,21 @@ export default function CommunityScreen() {
   const loadStories = useCallback(async () => {
     try {
       await CommunityApi.getStories(selectedFilter);
+      setPostError('');
     } catch {
-      // getStories falls back to the on-device list when the Worker is offline.
+      setPostError('Community posts could not be loaded. Pull down to try again.');
     }
   }, [selectedFilter]);
 
   useEffect(() => VaultService.subscribe(setVaultState), []);
+  useEffect(() => CommunityApi.subscribeStories(setAllStories), []);
   useEffect(() => {
     const timer = setTimeout(() => void loadSpaces(), search ? 250 : 0);
     return () => clearTimeout(timer);
   }, [loadSpaces, search]);
   useEffect(() => { void loadStories(); }, [loadStories]);
 
-  const stories = (vaultState?.communityStories ?? []).filter((story) =>
+  const stories = allStories.filter((story) =>
     selectedFilter === 'all' || story.filterCategory === selectedFilter
   );
   const refresh = async () => {
@@ -115,9 +118,9 @@ export default function CommunityScreen() {
     try {
       await VaultService.triggerMediumHaptic();
       const daysClean = vaultState
-        ? Math.max(1, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
-        : 7;
-      await CommunityApi.postCheckIn(body, daysClean, `Day ${daysClean}`);
+        ? Math.max(0, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
+        : 0;
+      await CommunityApi.postCheckIn(body, daysClean);
       setCheckInText('');
       await loadStories();
     } catch {
@@ -132,29 +135,16 @@ export default function CommunityScreen() {
     if ((type === 'strength' && story?.strengthSent) || (type === 'relate' && story?.related)) return;
     await VaultService.triggerLightHaptic();
     try {
-      if (type === 'strength') await CommunityApi.sendStrength(id);
-      else await CommunityApi.sendRelate(id);
+      await CommunityApi.react(id, type);
     } catch {
       setPostError('Reactions are unavailable right now.');
     }
   };
 
-  const applyStoryInteractions = async (storyId: string, state: StoryInteractions) => {
+  const applyStoryInteractions = (storyId: string, state: StoryInteractions) => {
     setCommentsByStory((current) => ({ ...current, [storyId]: state.comments }));
-    const currentState = await VaultService.loadState();
-    VaultService.notify({
-      ...currentState,
-      communityStories: currentState.communityStories.map((story) => story.id === storyId
-        ? {
-            ...story,
-            strengthCount: state.strengthCount,
-            strengthSent: state.strengthSent,
-            relateCount: state.relateCount,
-            related: state.related,
-            commentsCount: state.commentsCount,
-          }
-        : story),
-    });
+    const { comments: _comments, ...counts } = state;
+    CommunityApi.patchStory(storyId, counts);
   };
 
   const toggleComments = async (storyId: string) => {
@@ -166,7 +156,7 @@ export default function CommunityScreen() {
     if (commentsByStory[storyId]) return;
     setLoadingCommentsFor(storyId);
     try {
-      await applyStoryInteractions(storyId, await CommunityApi.getStoryInteractions(storyId));
+      applyStoryInteractions(storyId, await CommunityApi.getStoryInteractions(storyId));
     } catch {
       setPostError('Comments are unavailable right now. Please try again.');
     } finally {
@@ -183,13 +173,7 @@ export default function CommunityScreen() {
       const comment = await CommunityApi.postComment(storyId, body);
       setCommentsByStory((current) => ({ ...current, [storyId]: [...(current[storyId] ?? []), comment] }));
       setCommentDrafts((current) => ({ ...current, [storyId]: '' }));
-      const currentState = await VaultService.loadState();
-      VaultService.notify({
-        ...currentState,
-        communityStories: currentState.communityStories.map((story) => story.id === storyId
-          ? { ...story, commentsCount: (story.commentsCount ?? 0) + 1 }
-          : story),
-      });
+      CommunityApi.patchStory(storyId, (story) => ({ commentsCount: (story.commentsCount ?? 0) + 1 }));
     } catch (error) {
       setPostError(error instanceof Error ? error.message : 'Your comment could not be posted. Please try again.');
     } finally {

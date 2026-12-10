@@ -29,6 +29,7 @@ import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { DisguiseSelector } from '@/components/DisguiseSelector';
+import { isPredictablePin, LockService } from '@/services/lock';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
 
 const PATTERN_ROWS = [
@@ -97,14 +98,21 @@ export default function SettingsScreen() {
 
   const handleSelectLockMethod = async (method: LockMethod) => {
     await VaultService.triggerLightHaptic();
-    const primaryConfigured = method === 'pattern'
-      ? Boolean(vaultState?.patternConfigured)
-      : method === 'pin'
-        ? Boolean(vaultState?.passcodeConfigured)
-        : Boolean(vaultState?.biometricsEnabled);
+    const ready = method === 'pattern' ? LockService.hasPattern() : true;
+    if (!ready) {
+      setEditorTab('pattern');
+      setShowLockEditor(true);
+      setLockSavedBanner('Create a pattern first');
+      return;
+    }
+    if (method === 'biometric' && !(await VaultService.authenticateBiometrics('Turn on biometric unlock'))) {
+      setLockSavedBanner('Biometrics could not be verified on this device');
+      setShowLockEditor(true);
+      return;
+    }
     await VaultService.saveState({
       lockMethod: method,
-      lockConfigured: primaryConfigured && Boolean(vaultState?.passcodeConfigured),
+      ...(method === 'biometric' ? { biometricsEnabled: true } : {}),
     });
     if (method === 'pattern') {
       setEditorTab('pattern');
@@ -126,13 +134,10 @@ export default function SettingsScreen() {
       setLockSavedBanner('Tap at least 4 dots to save your new pattern');
       return;
     }
+    await LockService.setCredentials({ pattern: draftPattern });
+    await VaultService.saveState({ lockMethod: 'pattern' });
     await VaultService.triggerSuccessHaptic();
-    await VaultService.saveState({
-      lockMethod: 'pattern',
-      vaultPattern: draftPattern,
-      patternConfigured: true,
-      lockConfigured: true,
-    });
+    setDraftPattern([]);
     setLockSavedBanner('Pattern saved');
   };
 
@@ -142,16 +147,12 @@ export default function SettingsScreen() {
       setLockSavedBanner('Enter a 4-digit numeric passcode');
       return;
     }
-    if (/^(\d)\1{3}$/.test(cleanPin) || /^(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210)$/.test(cleanPin)) {
+    if (isPredictablePin(cleanPin)) {
       setLockSavedBanner('Choose a less predictable 4-digit passcode');
       return;
     }
+    await LockService.setCredentials({ pin: cleanPin });
     await VaultService.triggerSuccessHaptic();
-    await VaultService.saveState({
-      vaultPin: cleanPin,
-      passcodeConfigured: true,
-      lockConfigured: true,
-    });
     setDraftPin('');
     setLockSavedBanner('Fallback passcode updated');
   };
@@ -457,7 +458,8 @@ export default function SettingsScreen() {
             <Pressable
               onPress={() => {
                 VaultService.triggerMediumHaptic();
-                router.push('/vault-lock' as any);
+                LockService.lock();
+                router.replace('/');
               }}
               style={[
                 styles.lockNowBtn,

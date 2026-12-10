@@ -10,6 +10,7 @@ import {
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { RewireMark } from '@/components/RewireMark';
 import { getActiveDisguiseInfo } from '@/components/DisguiseSelector';
+import { LockService } from '@/services/lock';
 import { VaultService, VaultState } from '@/services/vault';
 
 interface TopNavProps {
@@ -158,7 +159,8 @@ export function TopNav({
             <Pressable
               onPress={() => {
                 VaultService.triggerMediumHaptic();
-                router.push('/vault-lock' as any);
+                LockService.lock();
+                router.replace('/');
               }}
               accessibilityRole="button"
               accessibilityLabel="Lock Vault"

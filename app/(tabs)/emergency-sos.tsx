@@ -2802,8 +2802,7 @@ export default function EmergencySosScreen() {
     try {
       await VaultService.triggerSuccessHaptic();
       if (!loggedUrge) {
-        const state = vaultState ?? await VaultService.loadState();
-        await VaultService.saveState({ urgesPassed: state.urgesPassed + 1 });
+        await VaultService.saveState((current) => ({ urgesPassed: current.urgesPassed + 1 }));
       }
       setLoggedUrge(true);
     } catch {

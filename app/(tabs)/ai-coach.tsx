@@ -64,7 +64,6 @@ export default function ReflectGuideScreen() {
   };
 
   const sendExchange = async (userText: string) => {
-    const current = await VaultService.loadState();
     const nowLabel = formatNow();
     const userMsg: JournalMessage = {
       id: `u-${Date.now()}`,
@@ -72,8 +71,9 @@ export default function ReflectGuideScreen() {
       text: userText,
       timestamp: nowLabel,
     };
-    const withUser = [...current.journalMessages, userMsg];
-    await VaultService.saveState({ journalMessages: withUser });
+    await VaultService.saveState((current) => ({
+      journalMessages: [...current.journalMessages, userMsg],
+    }));
 
     setTimeout(async () => {
       const latest = await VaultService.loadState();
@@ -87,9 +87,9 @@ export default function ReflectGuideScreen() {
         text: replyText,
         timestamp: formatNow(),
       };
-      await VaultService.saveState({
-        journalMessages: [...latest.journalMessages, replyMsg],
-      });
+      await VaultService.saveState((current) => ({
+        journalMessages: [...current.journalMessages, replyMsg],
+      }));
       setTimeout(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
       }, 60);
@@ -111,7 +111,7 @@ export default function ReflectGuideScreen() {
         {
           id: `m-${Date.now()}`,
           role: 'guide',
-          text: 'On-device reflection history cleared from local keychain. Write freely whenever an urge or thought arises.',
+          text: 'On-device reflection history cleared from this device. Write freely whenever an urge or thought arises.',
           timestamp: formatNow(),
         },
       ],

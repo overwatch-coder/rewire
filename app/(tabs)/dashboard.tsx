@@ -26,6 +26,7 @@ import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { ConfirmationSheet } from '@/components/ConfirmationSheet';
+import { toggleHabit as toggleHabitIn } from '@/services/habits';
 import { VaultService, HabitItem, VaultState } from '@/services/vault';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -211,19 +212,7 @@ export default function DashboardScreen() {
 
   const toggleHabit = async (id: string) => {
     await VaultService.triggerLightHaptic();
-    if (!vaultState) return;
-    const nextHabits = vaultState.habits.map((h) => {
-      if (h.id !== id) return h;
-      const nextDone = !h.doneToday;
-      return {
-        ...h,
-        doneToday: nextDone,
-        progressDays: nextDone
-          ? Math.min(h.targetDays, h.progressDays + 1)
-          : Math.max(0, h.progressDays - 1),
-      };
-    });
-    await VaultService.saveState({ habits: nextHabits });
+    await VaultService.saveState((current) => ({ habits: toggleHabitIn(current.habits, id) }));
   };
 
   return (

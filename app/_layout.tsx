@@ -1,15 +1,18 @@
 import '../global.css';
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Redirect, Stack, ThemeProvider, useSegments } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { LogBox } from 'react-native';
+import { useEffect } from 'react';
+import { AppState, LogBox } from 'react-native';
 import 'react-native-reanimated';
 
 import { ResolveThemeProvider, useResolveTheme } from '@/constants/Theme';
-import { BiometricVaultModal } from '@/components/BiometricVaultModal';
-import { VaultService, VaultState } from '@/services/vault';
+import { VaultUnavailable } from '@/components/VaultUnavailable';
+import { useAppStatus } from '@/services/appStatus';
+import { LockService } from '@/services/lock';
+import { enablePrivacyShield } from '@/services/privacyShield';
+import { VaultService } from '@/services/vault';
 
 LogBox.ignoreLogs(['ImageBackground is deprecated']);
 
@@ -47,22 +50,18 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const { isDark } = useResolveTheme();
-  const segments = useSegments();
-  const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const { status, retry } = useAppStatus();
 
-  useEffect(() => VaultService.subscribe(setVaultState), []);
+  useEffect(() => {
+    void enablePrivacyShield();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'background') LockService.handleBackground();
+      if (next === 'active') VaultService.refreshForToday().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, []);
 
-  const isProtectedRoute =
-    segments[0] === '(tabs)' || segments[0] === 'community' || segments[0] === 'settings';
-  const requiresLock = vaultState?.userState === 'returning';
-  const needsSetup =
-    requiresLock && (!vaultState?.lockConfigured || !vaultState?.passcodeConfigured);
-
-  if (isProtectedRoute && (!vaultState || (requiresLock && !VaultService.hasSessionAccess()))) {
-    return vaultState ? (
-      <Redirect href={needsSetup ? '/vault-lock?mode=setup' : '/vault-lock'} />
-    ) : null;
-  }
+  if (status === 'damaged') return <VaultUnavailable onRetry={retry} />;
 
   return (
     <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
@@ -79,71 +78,76 @@ function RootLayoutNav() {
           name="index"
           options={{ headerShown: false, animation: 'fade', gestureEnabled: false }}
         />
-        <Stack.Screen
-          name="welcome"
-          options={{
-            headerShown: false,
-            animation: 'fade',
-            animationDuration: 350,
-            gestureEnabled: false,
-          }}
-        />
-        <Stack.Screen
-          name="onboarding"
-          options={{
-            headerShown: false,
-            animation: 'slide_from_right',
-            gestureEnabled: true,
-            fullScreenGestureEnabled: true,
-          }}
-        />
-        <Stack.Screen
-          name="vault-lock"
-          options={{
-            headerShown: false,
-            animation: 'fade',
-            animationDuration: 300,
-            gestureEnabled: false,
-          }}
-        />
-        <Stack.Screen
-          name="(tabs)"
-          options={{
-            headerShown: false,
-            animation: 'fade',
-            animationDuration: 300,
-            gestureEnabled: false,
-          }}
-        />
-        <Stack.Screen
-          name="community"
-          options={{
-            headerShown: false,
-            animation: 'slide_from_right',
-            gestureEnabled: true,
-            fullScreenGestureEnabled: true,
-          }}
-        />
-        <Stack.Screen
-          name="community/[roomId]"
-          options={{
-            headerShown: false,
-            animation: 'slide_from_right',
-            gestureEnabled: true,
-            fullScreenGestureEnabled: true,
-          }}
-        />
-        <Stack.Screen
-          name="settings"
-          options={{
-            headerShown: false,
-            animation: 'slide_from_right',
-            gestureEnabled: true,
-            fullScreenGestureEnabled: true,
-          }}
-        />
+        <Stack.Protected guard={status === 'new'}>
+          <Stack.Screen
+            name="welcome"
+            options={{
+              headerShown: false,
+              animation: 'fade',
+              animationDuration: 350,
+              gestureEnabled: false,
+            }}
+          />
+          <Stack.Screen
+            name="onboarding"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+              gestureEnabled: true,
+              fullScreenGestureEnabled: true,
+            }}
+          />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'needs-setup' || status === 'locked'}>
+          <Stack.Screen
+            name="vault-lock"
+            options={{
+              headerShown: false,
+              animation: 'fade',
+              animationDuration: 300,
+              gestureEnabled: false,
+            }}
+          />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'unlocked'}>
+          <Stack.Screen
+            name="(tabs)"
+            options={{
+              headerShown: false,
+              animation: 'fade',
+              animationDuration: 300,
+              gestureEnabled: false,
+            }}
+          />
+          <Stack.Screen
+            name="community"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+              gestureEnabled: true,
+              fullScreenGestureEnabled: true,
+            }}
+          />
+          <Stack.Screen
+            name="community/[roomId]"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+              gestureEnabled: true,
+              fullScreenGestureEnabled: true,
+            }}
+          />
+          <Stack.Screen
+            name="settings"
+            options={{
+              headerShown: false,
+              animation: 'slide_from_right',
+              gestureEnabled: true,
+              fullScreenGestureEnabled: true,
+            }}
+          />
+        </Stack.Protected>
       </Stack>
-      <BiometricVaultModal />
     </ThemeProvider>
   );
 }
