@@ -1,40 +1,34 @@
-# Rewire Anonymous Community Relay (Cloudflare Worker)
+# Rewire community server
 
-Blind, zero-account, stateless edge relay for the Rewire mobile community space.
+A Cloudflare Worker with one SQLite Durable Object (`CommunityStore`). There are no accounts: people are a one-way hash of a random ID made by the app, and that hash is never sent to anyone else. Posts last seven days.
 
-## Features
-- **100% Free** on Cloudflare Workers Free Tier (100,000 requests/day, 10M KV reads/mo).
-- **Zero Identity**: No logins, no passwords, no emails, no IP addresses stored.
-- **Auto-Pruning**: Messages auto-expire after 7 days (ephemeral TTL).
+| File | Holds |
+|---|---|
+| `src/index.ts` | Routes and limits |
+| `src/store.ts` | All data and rules: posts, reports, blocks, bans, rooms, cleanup |
+| `src/moderation.ts` | Text checks before anything is published |
+| `src/rooms.ts` | Live audio (Cloudflare RealtimeKit) |
+| `src/admin.ts` | Moderator page at `/admin` |
+| `src/pages.ts` | `/privacy`, `/rules`, `/terms` |
 
----
-
-## How to Test Locally
-From `resolve-mobile/`:
-```bash
-npm run worker:dev
+```sh
+npm run check   # types and tests
+npm run dev     # local server
+npm run deploy
 ```
-This runs the local edge relay at `http://127.0.0.1:8787`.
 
----
+## Moderating
 
-## How to Deploy to Production (Free)
-From `resolve-mobile/`:
-1. Log into your free Cloudflare account:
-```bash
-npx --prefix cloudflare-worker wrangler login
-```
-2. (Optional) Create a KV namespace if you want permanent KV persistence across cold restarts:
-```bash
-npx --prefix cloudflare-worker wrangler kv:namespace create COMMUNITY_KV
-```
-Then paste the ID in `cloudflare-worker/wrangler.toml`.
+Open `/admin` and enter the moderator token. A post reported by three people, or once as involving a minor, is hidden until you choose Keep or Remove. Banning removes everything that person posted. App stores expect reports to be handled within 24 hours.
 
-3. Deploy to the global edge:
-```bash
-npm run worker:deploy
-```
-Cloudflare will expose the Worker at the configured custom domain, `https://api.overwatchinc.me`. The `workers.dev` hostname remains enabled during the mobile app transition for older installed builds.
+To replace the token: `npx wrangler secret put ADMIN_TOKEN` (24 characters or more).
 
-4. The app API base URL is configured in `resolve-mobile/services/communityApi.ts`.
+## Switches (`wrangler.toml`, then deploy)
 
+- `POSTING_ENABLED`: set to `"false"` to stop all new posts and comments.
+- `SPACES_ENABLED`: set to `"true"` to turn on live audio rooms.
+- `SUPPORT_EMAIL`: shown on the policy pages.
+
+## Live audio
+
+Rooms need a RealtimeKit app with an audio-only preset (microphone and chat on, video off) and these secrets: `REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_API_TOKEN` (Realtime Admin) and `REALTIMEKIT_AUDIO_PRESET`. Rooms are never recorded, close after 24 hours, and keep chat for seven days. Leave `persist_chat` off; turning it on keeps chat forever.

@@ -7,23 +7,24 @@ preview_urls = false
 [vars]
 # Live audio rooms are paused until moderation controls ship.
 SPACES_ENABLED = "false"
+# Emergency stop for new posts and comments: set to "false" and deploy.
+POSTING_ENABLED = "true"
 
 [[routes]]
 pattern = "api.overwatchinc.me"
 custom_domain = true
 
-# Cloudflare KV binding for persistent zero-account community storage
-[[kv_namespaces]]
-binding = "COMMUNITY_KV"
-id = "ec9583e3a2294104b26c1f92b0e46189"
-
 [[durable_objects.bindings]]
-name = "COMMUNITY_INTERACTIONS"
-class_name = "StoryInteractions"
+name = "COMMUNITY"
+class_name = "CommunityStore"
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["StoryInteractions"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CommunityStore"]
 
 [[ratelimits]]
 name = "COMMUNITY_POST_LIMITER"
