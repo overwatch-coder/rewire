@@ -73,6 +73,8 @@ function RootLayoutNav() {
       <Stack
         screenOptions={{
           headerShown: false,
+          // On iPhone each screen owns the status bar, and <StatusBar> is ignored.
+          statusBarStyle: isDark ? 'light' : 'dark',
           animation: 'slide_from_right',
           gestureEnabled: true,
           fullScreenGestureEnabled: true,

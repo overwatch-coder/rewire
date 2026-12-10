@@ -334,7 +334,7 @@ export default function SettingsScreen() {
                   VaultService.saveState({ hapticsEnabled: enabled }).catch(() => {});
                 }}
                 trackColor={{ false: theme.borderStrong, true: Palette.primaryPurple }}
-                thumbColor={theme.bgSurface}
+                thumbColor="#FFFFFF"
                 accessibilityLabel="Touch feedback"
                 accessibilityHint="Vibrates for taps and results when enabled"
               />

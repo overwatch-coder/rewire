@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from 'lucide-react-native';
@@ -223,7 +223,20 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
         setMicEnabled(false);
       } else {
         await meeting.self.enableAudio();
-        setMicEnabled(true);
+        // Turning down the permission does not throw, so check what we really got.
+        const { audio } = meeting.self.mediaPermissions;
+        const allowed = audio !== 'DENIED' && audio !== 'SYSTEM_DENIED' && (Platform.OS !== 'android'
+          || await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO));
+        if (allowed && meeting.self.audioEnabled) {
+          setMicEnabled(true);
+          return;
+        }
+        await meeting.self.disableAudio().catch(() => {});
+        setMicEnabled(false);
+        Alert.alert('Your microphone is off', 'You can still listen and chat. To speak, allow the microphone for this app in your phone’s settings.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Open settings', onPress: () => { void Linking.openSettings(); } },
+        ]);
       }
     } catch (audioError) {
       setError(audioError instanceof Error ? audioError.message : 'Microphone access could not be changed. Check app permissions.');

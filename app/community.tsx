@@ -475,7 +475,7 @@ export default function CommunityScreen() {
               </View>
             )}
           </Animated.View>
-        )) : (
+        )) : postError ? null : (
           <View style={[styles.emptyStories, { backgroundColor: theme.bgSurface }]}>
             <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No community check-ins yet</Text>
             <Text style={[styles.emptyText, { color: theme.textSecondary }]}>Posts are removed after 7 days. You can share the first one above.</Text>
