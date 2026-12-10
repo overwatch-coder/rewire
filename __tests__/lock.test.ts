@@ -85,7 +85,8 @@ test('backgrounding locks, unless a room holds the session open', async () => {
 });
 
 test('app status', () => {
-  const vault = (lockConfigured: boolean, userState: 'new' | 'returning' = 'returning') => ({ lockConfigured, userState });
+  const vault = (lockConfigured: boolean, userState: 'new' | 'returning' = 'returning') =>
+    ({ lockConfigured, userState, ageCheck: 'adult' as const });
   const pin = (isUnlocked: boolean) => ({ hasPin: true, isUnlocked });
   const none = { hasPin: false, isUnlocked: false };
   expect(resolveStatus(null, none, false)).toBe('loading');
@@ -96,4 +97,11 @@ test('app status', () => {
   expect(resolveStatus(vault(true), pin(false), false)).toBe('locked');
   expect(resolveStatus(vault(false), pin(false), false)).toBe('locked');
   expect(resolveStatus(vault(true), pin(true), false)).toBe('unlocked');
+});
+
+test('people set up before the age check existed are asked after unlocking', () => {
+  const vault = { lockConfigured: true, userState: 'returning' as const, ageCheck: 'unknown' as const };
+  expect(resolveStatus(vault, { hasPin: true, isUnlocked: false }, false)).toBe('locked');
+  expect(resolveStatus(vault, { hasPin: true, isUnlocked: true }, false)).toBe('age-check');
+  expect(resolveStatus({ ...vault, ageCheck: 'adult' }, { hasPin: true, isUnlocked: true }, false)).toBe('unlocked');
 });

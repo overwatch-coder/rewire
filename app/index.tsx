@@ -65,6 +65,7 @@ export default function SplashScreenPage() {
   useEffect(() => {
     if (!ready) return;
     if (status === 'new') router.replace('/welcome');
+    else if (status === 'age-check') router.replace('/age-check');
     else if (status === 'needs-setup' || status === 'locked') router.replace('/vault-lock');
     else if (status === 'unlocked') router.replace('/(tabs)/dashboard');
   }, [ready, router, status]);

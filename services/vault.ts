@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { LockService } from './lock';
+import { mentionsCrisis } from './crisis';
 import { rollOverHabits, toDateKey } from './habits';
 
 export interface HabitItem {
@@ -53,6 +54,8 @@ export type DisguiseIconKey =
 
 export interface VaultState {
   userState: 'new' | 'returning';
+  /** Result of the one-time age check. The birth date itself is never stored. */
+  ageCheck: 'unknown' | 'adult' | 'minor';
   companion: 'Alex' | 'Maya' | 'Sam' | 'Kai';
   decoyIcon: 'Calculator' | 'Notes' | 'Rewire' | 'Custom';
   customDisguiseName: string;
@@ -130,6 +133,7 @@ const DEFAULT_JOURNAL: JournalMessage[] = [
 
 const DEFAULT_STATE: VaultState = {
   userState: 'new',
+  ageCheck: 'unknown',
   companion: 'Alex',
   decoyIcon: 'Rewire',
   customDisguiseName: 'Weather',
@@ -553,6 +557,9 @@ export const VaultService = {
     const goalFocus = state.goals[0] || 'Mental Clarity';
     const daysClean = Math.max(0, Math.floor((Date.now() - state.streakStartTimestamp) / 86400000));
 
+    if (mentionsCrisis(userText)) {
+      return 'I’m really glad you wrote that down. This app can’t give you the support you deserve right now, but a person can. Please tap “Get support” below to reach a free, confidential helpline, or call your local emergency number if you are in danger.';
+    }
     if (
       lower.includes('bed') ||
       lower.includes('night') ||

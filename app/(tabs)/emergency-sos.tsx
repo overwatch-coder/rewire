@@ -25,6 +25,7 @@ import {
   Dices,
   Clock,
   Shuffle,
+  LifeBuoy,
 } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
@@ -2840,7 +2841,7 @@ export default function EmergencySosScreen() {
       edges={['top']}
       style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}
     >
-      <TopNav leftType="back" title="Urge SOS Crisis" rightType="done" />
+      <TopNav leftType="back" title="Urge SOS" rightType="done" />
 
       {/* Top Mode Segment: Roulette Games vs 4-7-8 Breath */}
       <View style={[styles.topSegmentBar, { backgroundColor: theme.bgSurfaceSoft }]}>
@@ -2856,7 +2857,7 @@ export default function EmergencySosScreen() {
         >
           <Dices size={14} color={viewState !== 'breath' ? '#FFFFFF' : theme.textSecondary} strokeWidth={2.4} />
           <Text style={[styles.topSegmentText, { color: viewState !== 'breath' ? '#FFFFFF' : theme.textSecondary }]}>
-            15 Emergency Games
+            15 Games
           </Text>
         </Pressable>
 
@@ -2882,6 +2883,15 @@ export default function EmergencySosScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/support')}
+          style={[styles.supportLink, { borderColor: theme.borderSubtle, backgroundColor: theme.bgSurface }]}
+        >
+          <LifeBuoy size={16} color={Palette.accentDanger} strokeWidth={2.2} />
+          <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>In crisis? Get support</Text>
+        </Pressable>
+
         {/* 1. WHEEL VIEW */}
         {viewState === 'wheel' && (
           <SpinWheelView onGameLanded={handleGameLanded} theme={theme} />
@@ -3075,6 +3085,19 @@ export default function EmergencySosScreen() {
 // STYLES
 // ---------------------------------------------------------
 const styles = StyleSheet.create({
+  supportLink: {
+    minHeight: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  supportLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   safeArea: {
     flex: 1,
   },

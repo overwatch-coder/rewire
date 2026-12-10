@@ -143,6 +143,12 @@ class CommunityApiService {
     return story;
   }
 
+  /** Permanently removes every post, comment and reaction made by this installation. */
+  async deleteMyData(): Promise<void> {
+    await this.requestJson('/api/community/me', { method: 'DELETE' });
+    this.setStories([]);
+  }
+
   async getStoryInteractions(storyId: string): Promise<StoryInteractions> {
     return this.requestJson<StoryInteractions>(`/api/community/stories/${encodeURIComponent(storyId)}/interactions`);
   }

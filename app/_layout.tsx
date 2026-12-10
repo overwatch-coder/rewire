@@ -50,7 +50,7 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const { isDark } = useResolveTheme();
-  const { status, retry } = useAppStatus();
+  const { status, isAdult, retry } = useAppStatus();
 
   useEffect(() => {
     void enablePrivacyShield();
@@ -88,6 +88,8 @@ function RootLayoutNav() {
               gestureEnabled: false,
             }}
           />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'new' && isAdult}>
           <Stack.Screen
             name="onboarding"
             options={{
@@ -97,6 +99,9 @@ function RootLayoutNav() {
               fullScreenGestureEnabled: true,
             }}
           />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'new' || status === 'age-check'}>
+          <Stack.Screen name="age-check" />
         </Stack.Protected>
         <Stack.Protected guard={status === 'needs-setup' || status === 'locked'}>
           <Stack.Screen
@@ -147,6 +152,8 @@ function RootLayoutNav() {
             }}
           />
         </Stack.Protected>
+        {/* Never guarded: anyone may need help, locked out or not. */}
+        <Stack.Screen name="support" />
       </Stack>
     </ThemeProvider>
   );

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import { VaultService } from '@/services/vault';
+import { confirmAndEraseEverything } from '@/services/eraseData';
 
 /** Shown instead of the app when private data cannot be read. Nothing is overwritten. */
 export function VaultUnavailable({ onRetry }: { onRetry: () => void }) {
@@ -11,25 +11,8 @@ export function VaultUnavailable({ onRetry }: { onRetry: () => void }) {
 
   const erase = async () => {
     setErasing(true);
-    try {
-      await VaultService.eraseAll();
-      onRetry();
-    } catch {
-      Alert.alert('Could not erase data', 'Restart your phone and try again.');
-    } finally {
-      setErasing(false);
-    }
-  };
-
-  const confirmErase = () => {
-    Alert.alert(
-      'Erase everything on this device?',
-      'Your streak, reflections and settings will be permanently deleted. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Erase everything', style: 'destructive', onPress: () => void erase() },
-      ]
-    );
+    if (await confirmAndEraseEverything()) onRetry();
+    setErasing(false);
   };
 
   return (
@@ -43,7 +26,7 @@ export function VaultUnavailable({ onRetry }: { onRetry: () => void }) {
         <Pressable accessibilityRole="button" onPress={onRetry} style={styles.primary}>
           <Text style={styles.primaryText}>Try again</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" disabled={erasing} onPress={confirmErase} style={styles.secondary}>
+        <Pressable accessibilityRole="button" disabled={erasing} onPress={erase} style={styles.secondary}>
           <Text style={styles.secondaryText}>Erase and start over</Text>
         </Pressable>
       </View>

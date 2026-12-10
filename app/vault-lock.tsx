@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  Alert,
   View,
   Text,
   Pressable,
@@ -29,11 +30,13 @@ import Animated, {
   FadeIn,
   FadeInDown,
 } from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import {
   DisguiseSelector,
   getActiveDisguiseInfo,
 } from '@/components/DisguiseSelector';
+import { confirmAndEraseEverything } from '@/services/eraseData';
 import { isPredictablePin, LockService } from '@/services/lock';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
 
@@ -85,6 +88,7 @@ function getHitNode(x: number, y: number): number | null {
 }
 
 export default function VaultLockScreen() {
+  const router = useRouter();
   const { theme } = useResolveTheme();
 
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
@@ -373,6 +377,25 @@ export default function VaultLockScreen() {
       patternRef.current = [];
       setPatternInput([]);
     }
+  };
+
+  const handleForgot = () => {
+    Alert.alert(
+      'Forgot your passcode?',
+      'It cannot be recovered, because only this device has it. You can erase everything and start again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Erase and start over',
+          style: 'destructive',
+          onPress: () => {
+            void confirmAndEraseEverything().then((erased) => {
+              if (erased) router.replace('/');
+            });
+          },
+        },
+      ]
+    );
   };
 
   const disguise = getActiveDisguiseInfo(vaultState);
@@ -1002,12 +1025,33 @@ export default function VaultLockScreen() {
             <DisguiseSelector vaultState={vaultState} />
           </View>
         )}
+
+        {isUnlockMode && vaultState && (
+          <View style={styles.lockLinks}>
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={handleForgot}>
+              <Text style={[styles.lockLinkText, { color: theme.textSecondary }]}>Forgot passcode?</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.push('/support')}>
+              <Text style={[styles.lockLinkText, { color: theme.textSecondary }]}>Get support</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  lockLinks: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 28,
+    marginTop: 8,
+  },
+  lockLinkText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
   safeArea: {
     flex: 1,
   },

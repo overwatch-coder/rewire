@@ -301,7 +301,8 @@ export default function PersonalSetupScreen() {
         animated: true,
       });
     } else {
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace('/welcome');
     }
   };
 

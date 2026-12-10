@@ -4,13 +4,14 @@ import { VaultService, VaultState } from './vault';
 
 /**
  * - new: onboarding not finished
+ * - age-check: set up before the age check existed, so it is asked after unlocking
  * - needs-setup: onboarded, no lock chosen yet
  * - damaged: the vault says it is locked but its credentials are gone or unreadable
  */
-export type AppStatus = 'loading' | 'damaged' | 'new' | 'needs-setup' | 'locked' | 'unlocked';
+export type AppStatus = 'loading' | 'damaged' | 'new' | 'age-check' | 'needs-setup' | 'locked' | 'unlocked';
 
 export function resolveStatus(
-  vault: Pick<VaultState, 'userState' | 'lockConfigured'> | null,
+  vault: Pick<VaultState, 'userState' | 'lockConfigured' | 'ageCheck'> | null,
   lock: { hasPin: boolean; isUnlocked: boolean },
   loadFailed: boolean
 ): AppStatus {
@@ -18,10 +19,11 @@ export function resolveStatus(
   if (vault.userState === 'new') return 'new';
   // The stored PIN is the source of truth for whether a lock exists.
   if (!lock.hasPin) return vault.lockConfigured ? 'damaged' : 'needs-setup';
-  return lock.isUnlocked ? 'unlocked' : 'locked';
+  if (!lock.isUnlocked) return 'locked';
+  return vault.ageCheck === 'adult' ? 'unlocked' : 'age-check';
 }
 
-export function useAppStatus(): { status: AppStatus; retry: () => void } {
+export function useAppStatus(): { status: AppStatus; isAdult: boolean; retry: () => void } {
   const [vault, setVault] = useState<VaultState | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [, setLockRevision] = useState(0);
@@ -47,5 +49,5 @@ export function useAppStatus(): { status: AppStatus; retry: () => void } {
     { hasPin: LockService.hasPin(), isUnlocked: LockService.isUnlocked() },
     loadFailed
   );
-  return { status, retry };
+  return { status, isAdult: vault?.ageCheck === 'adult', retry };
 }

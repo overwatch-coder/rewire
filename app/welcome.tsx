@@ -247,7 +247,8 @@ export default function OnboardingWalkthroughScreen() {
       await scrollToSlide(index + 1);
     } else {
       await VaultService.triggerMediumHaptic();
-      router.push('/onboarding' as any);
+      const { ageCheck } = await VaultService.loadState();
+      router.push(ageCheck === 'adult' ? '/onboarding' : '/age-check');
     }
   };
 
