@@ -13,6 +13,8 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 export const LOCK_STORAGE_KEY = 'rewire_lock_v1';
 const ITERATIONS = 4_000;
 const MINUTE = 60_000;
+/** Long enough to answer a system permission prompt, which Android reports as leaving the app. */
+const HELD_GRACE = 30_000;
 
 interface SecretHash {
   salt: string;
@@ -38,6 +40,7 @@ let record: LockRecord | null = null;
 let unlocked = false;
 let holds = 0;
 let lockOnRelease = false;
+let heldSince = 0;
 let queue: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
@@ -175,8 +178,15 @@ export const LockService = {
   },
 
   handleBackground() {
-    if (holds > 0) lockOnRelease = true;
-    else this.lock();
+    if (holds === 0) this.lock();
+    else if (!lockOnRelease) {
+      lockOnRelease = true;
+      heldSince = Date.now();
+    }
+  },
+
+  handleForeground() {
+    if (lockOnRelease && Date.now() - heldSince < HELD_GRACE) lockOnRelease = false;
   },
 
   /** Sets credentials. Refused when a PIN already exists and the vault is locked. */

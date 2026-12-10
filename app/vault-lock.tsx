@@ -101,7 +101,13 @@ export default function VaultLockScreen() {
   const [bioScanning, setBioScanning] = useState(false);
 
   // PIN state
-  const [pinInput, setPinInput] = useState('');
+  const [pinInput, setPinState] = useState('');
+  // Taps can arrive faster than renders, so the ref is what they build on.
+  const pinRef = useRef('');
+  const setPinInput = (value: string) => {
+    pinRef.current = value;
+    setPinState(value);
+  };
 
   // Pattern state
   const [patternInput, setPatternInput] = useState<number[]>([]);
@@ -227,9 +233,9 @@ export default function VaultLockScreen() {
 
   // 2. PIN handler
   const handlePinDigit = async (digit: string) => {
-    if (unlocked || busyRef.current || pinInput.length >= 4) return;
-    await VaultService.triggerLightHaptic();
-    const next = pinInput + digit;
+    if (unlocked || busyRef.current || pinRef.current.length >= 4) return;
+    void VaultService.triggerLightHaptic();
+    const next = pinRef.current + digit;
     setPinInput(next);
     setStatusError(false);
     if (next.length < 4) return;
@@ -242,12 +248,14 @@ export default function VaultLockScreen() {
           setStatusMsg('Choose a less predictable 4-digit passcode.');
         } else {
           await finishSetup(next);
+          busyRef.current = false;
           return;
         }
       } else {
         const result = await LockService.verifyPin(next);
         if (result.ok) {
           setUnlocked(true);
+          busyRef.current = false;
           return;
         }
         if (result.lockedUntil > Date.now()) showLockout(result.lockedUntil);
@@ -259,15 +267,18 @@ export default function VaultLockScreen() {
     } catch {
       setStatusError(true);
       setStatusMsg('That could not be saved on this device. Try again.');
-    } finally {
-      busyRef.current = false;
     }
-    setTimeout(() => setPinInput(''), 450);
+    // Stay busy until the dots clear, so the next try starts empty.
+    setTimeout(() => {
+      setPinInput('');
+      busyRef.current = false;
+    }, 450);
   };
 
-  const handlePinBackspace = async () => {
-    await VaultService.triggerLightHaptic();
-    setPinInput((prev) => prev.slice(0, -1));
+  const handlePinBackspace = () => {
+    if (busyRef.current) return;
+    void VaultService.triggerLightHaptic();
+    setPinInput(pinRef.current.slice(0, -1));
   };
 
   // 3. Fluid Pattern Swiping & Drawing System (Continuous Drag + Instant Hit + Live Rubber-Band Line)

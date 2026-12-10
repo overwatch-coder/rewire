@@ -341,6 +341,8 @@ export default function ChallengesScreen() {
       <TopNav title="Challenges" leftType="brand" rightType="lock" />
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}

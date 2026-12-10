@@ -5,8 +5,8 @@ workers_dev = true
 preview_urls = false
 
 [vars]
-# Live audio rooms are paused until moderation controls ship.
-SPACES_ENABLED = "false"
+# Emergency stop for live audio rooms: set to "false" and deploy.
+SPACES_ENABLED = "true"
 # Emergency stop for new posts and comments: set to "false" and deploy.
 POSTING_ENABLED = "true"
 

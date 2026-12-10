@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   Pressable,
@@ -54,6 +55,7 @@ export default function CommunityScreen() {
   const [postError, setPostError] = useState('');
   const [spaceError, setSpaceError] = useState('');
   const [spacesLoading, setSpacesLoading] = useState(true);
+  const [visits, setVisits] = useState(0);
   const [spacesAvailable, setSpacesAvailable] = useState(false);
   const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -98,9 +100,12 @@ export default function CommunityScreen() {
   useEffect(() => {
     const timer = setTimeout(() => void loadSpaces(), search ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [loadSpaces, search]);
-  // Also on return, so unblocking someone in Settings shows up here.
-  useFocusEffect(useCallback(() => { void loadStories(); }, [loadStories]));
+  }, [loadSpaces, search, visits]);
+  // Also on return: someone may have been unblocked, or a space closed.
+  useFocusEffect(useCallback(() => {
+    setVisits((count) => count + 1);
+    void loadStories();
+  }, [loadStories]));
 
   const stories = allStories.filter((story) =>
     selectedFilter === 'all' || story.filterCategory === selectedFilter
@@ -252,6 +257,8 @@ export default function CommunityScreen() {
     <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
       <TopNav title="Community inspiration" leftType="brand" rightType="lock" />
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Palette.primaryPurple} />}
@@ -285,7 +292,7 @@ export default function CommunityScreen() {
           />
         </View>
 
-        {spacesLoading ? (
+        {spacesLoading && !spaces.length ? (
           <View style={styles.loadingRow}><ActivityIndicator color={Palette.primaryPurple} /></View>
         ) : spaces.length ? (
           <View style={styles.spaceList}>
@@ -479,7 +486,7 @@ export default function CommunityScreen() {
       <CommunityMenu target={menuTarget} onClose={() => setMenuTarget(null)} onDone={onMenuDone} />
 
       <Modal visible={createOpen} transparent animationType="slide" onRequestClose={() => setCreateOpen(false)}>
-        <View style={[styles.modalBackdrop, { backgroundColor: Palette.overlayScrim }]}>
+        <KeyboardAvoidingView behavior="padding" style={[styles.modalBackdrop, { backgroundColor: Palette.overlayScrim }]}>
           <View style={[styles.modalSheet, { backgroundColor: theme.bgCanvas }]}>
             <View style={[styles.modalHandle, { backgroundColor: theme.textMuted }]} />
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Create a space</Text>
@@ -493,7 +500,7 @@ export default function CommunityScreen() {
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => setCreateOpen(false)} style={styles.cancelButton}><Text style={{ color: theme.textSecondary }}>Cancel</Text></Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

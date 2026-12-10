@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { CommunityApi, CommunityTarget, REPORT_REASONS, ReportReason } from '@/services/communityApi';
 
-export type MenuTarget = CommunityTarget & { handle: string; mine: boolean };
+export type MenuTarget = CommunityTarget & { handle: string; mine: boolean; /** Sent along with a report. */ details?: string };
 
 interface Props {
   target: MenuTarget | null;
@@ -12,7 +12,7 @@ interface Props {
   /** Called once something the person asked for has gone through. */
   onDone: (target: MenuTarget, action: 'reported' | 'blocked' | 'deleted') => void;
   /** Extra choices at the top, such as a host's mute and remove. */
-  extra?: { label: string; onPress: () => void }[];
+  extra?: { label: string; task: () => Promise<unknown> }[];
 }
 
 /** Report, block and delete. Shared by posts, comments, spaces and people in rooms. */
@@ -35,14 +35,28 @@ export function CommunityMenu({ target, onClose, onDone, extra = [] }: Props) {
       await task();
       onDone(target, action);
       onClose();
-      if (action === 'reported') Alert.alert('Thank you', 'We will review this within 24 hours. You won’t see it again.');
+      if (action === 'reported') Alert.alert(
+        'Thank you',
+        `We will review this within 24 hours.${target.type === 'participant' ? '' : ' You won’t see it again.'}`,
+      );
     } catch (error) {
       setBusy(false);
       Alert.alert('That did not go through', error instanceof Error ? error.message : 'Please try again.');
     }
   };
 
-  const report = (reason: ReportReason) => run('reported', () => CommunityApi.report(target, reason));
+  const runExtra = async (task: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await task();
+      onClose();
+    } catch (error) {
+      setBusy(false);
+      Alert.alert('That did not go through', error instanceof Error ? error.message : 'Please try again.');
+    }
+  };
+
+  const report = (reason: ReportReason) => run('reported', () => CommunityApi.report(target, reason, target.details));
   const confirmBlock = () => Alert.alert(
     `Block ${target.handle}?`,
     'You won’t see each other’s posts, comments or spaces. They are not told.',
@@ -67,7 +81,7 @@ export function CommunityMenu({ target, onClose, onDone, extra = [] }: Props) {
   const choices: { label: string; danger?: boolean; onPress: () => void }[] = reporting
     ? REPORT_REASONS.map(({ id, label }) => ({ label, onPress: () => void report(id) }))
     : [
-        ...extra,
+        ...extra.map(({ label, task }) => ({ label, onPress: () => void runExtra(task) })),
         ...(target.mine
           ? [{ label: target.type === 'space' ? 'Close space' : `Delete ${target.type}`, danger: true, onPress: confirmDelete }]
           : [

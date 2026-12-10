@@ -84,6 +84,23 @@ test('backgrounding locks, unless a room holds the session open', async () => {
   expect(lock.isUnlocked()).toBe(false);
 });
 
+test('answering a permission prompt in a room does not lock it, but a long absence does', async () => {
+  let now = 1_800_000_000_000;
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  const lock = await lockedWith('7391');
+  await lock.verifyPin('7391');
+  const away = (ms: number) => {
+    const release = lock.holdOpen();
+    lock.handleBackground();
+    now += ms;
+    lock.handleForeground();
+    release();
+    return lock.isUnlocked();
+  };
+  expect(away(5_000)).toBe(true);
+  expect(away(60_000)).toBe(false);
+});
+
 test('app status', () => {
   const vault = (lockConfigured: boolean, userState: 'new' | 'returning' = 'returning') =>
     ({ lockConfigured, userState, ageCheck: 'adult' as const });

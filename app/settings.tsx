@@ -215,6 +215,7 @@ export default function SettingsScreen() {
       <TopNav leftType="back" title="Settings" rightType="done" />
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

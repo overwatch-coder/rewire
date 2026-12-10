@@ -146,17 +146,28 @@ class CommunityApiService {
     return response.space;
   }
 
-  async getSpace(spaceId: string): Promise<CommunitySpace> {
-    const response = await this.requestJson<{ space: CommunitySpace }>(`/api/community/spaces/${encodeURIComponent(spaceId)}`);
-    return response.space;
+  /** `hidden` lists the people in the room that this person has blocked, or is blocked by. */
+  async getSpace(spaceId: string): Promise<{ space: CommunitySpace; hidden: string[] }> {
+    const { space, hidden = [] } = await this.requestJson<{ space: CommunitySpace; hidden?: string[] }>(
+      `/api/community/spaces/${encodeURIComponent(spaceId)}`,
+    );
+    return { space, hidden };
   }
 
-  async joinSpace(spaceId: string): Promise<string> {
-    const response = await this.requestJson<{ token: string }>(`/api/community/spaces/${encodeURIComponent(spaceId)}/join`, {
+  /** Host only. */
+  async moderateParticipant(spaceId: string, participantId: string, action: 'mute' | 'kick'): Promise<void> {
+    await this.requestJson(
+      `/api/community/spaces/${encodeURIComponent(spaceId)}/participants/${encodeURIComponent(participantId)}/${action}`,
+      { method: 'POST' },
+    );
+  }
+
+  async joinSpace(spaceId: string): Promise<{ token: string; host: boolean }> {
+    const response = await this.requestJson<{ token: string; host?: boolean }>(`/api/community/spaces/${encodeURIComponent(spaceId)}/join`, {
       method: 'POST',
     });
     if (!response.token) throw new Error('The live room returned an invalid join token.');
-    return response.token;
+    return { token: response.token, host: response.host === true };
   }
 
   /** Loads the latest posts. Rejects when the community cannot be reached. */
@@ -180,10 +191,10 @@ class CommunityApiService {
     return story;
   }
 
-  async report(target: CommunityTarget, reason: ReportReason): Promise<void> {
+  async report(target: CommunityTarget, reason: ReportReason, details = ''): Promise<void> {
     await this.requestJson('/api/community/reports', {
       method: 'POST',
-      body: JSON.stringify({ type: target.type, id: target.id, reason }),
+      body: JSON.stringify({ type: target.type, id: target.id, reason, details }),
     });
   }
 

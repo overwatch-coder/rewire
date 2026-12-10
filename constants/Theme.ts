@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Appearance } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 export const Palette = {
@@ -118,6 +119,9 @@ export function ResolveThemeProvider({ children }: { children: React.ReactNode }
       })
       .catch(() => {});
   }, []);
+
+  // Keeps the keyboard, alerts and pickers in the same mode as the app.
+  useEffect(() => Appearance.setColorScheme(mode), [mode]);
 
   const setMode = (nextMode: ThemeMode) => {
     setModeState(nextMode);

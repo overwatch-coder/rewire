@@ -444,7 +444,14 @@ export class CommunityStore extends DurableObject<Env> {
 
   getSpace(viewer: string, id: string) {
     const space = this.visibleSpace(viewer, id);
-    return space ? ok({ space: this.publicSpace(space, viewer) }) : fail(404, 'Space not found.');
+    if (!space) return fail(404, 'Space not found.');
+    // People either side has blocked, so the app can mute and hide them.
+    const hidden = this.all<{ id: string }>(
+      `SELECT p.id FROM participants p WHERE p.space_id = ?2 AND EXISTS (
+         SELECT 1 FROM blocks b WHERE (b.blocker = ?1 AND b.blocked = p.author) OR (b.blocker = p.author AND b.blocked = ?1))`,
+      viewer, id,
+    ).map((row) => row.id);
+    return ok({ space: this.publicSpace(space, viewer), hidden });
   }
 
   /** Checked and counted before the paid meeting is created. */

@@ -3,7 +3,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, LogBox } from 'react-native';
+import { AppState, KeyboardAvoidingView, LogBox, Platform, StyleSheet } from 'react-native';
 import 'react-native-reanimated';
 
 import { ResolveThemeProvider, useResolveTheme } from '@/constants/Theme';
@@ -55,7 +55,10 @@ function RootLayoutNav() {
     void enablePrivacyShield();
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'background') LockService.handleBackground();
-      if (next === 'active') VaultService.refreshForToday().catch(() => {});
+      if (next === 'active') {
+        LockService.handleForeground();
+        VaultService.refreshForToday().catch(() => {});
+      }
     });
     return () => subscription.remove();
   }, []);
@@ -65,6 +68,8 @@ function RootLayoutNav() {
   return (
     <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      {/* Android draws behind the keyboard, so make room for it here. iPhone screens do their own. */}
+      <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'android'} style={styles.flex}>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -155,6 +160,9 @@ function RootLayoutNav() {
         {/* Never guarded: anyone may need help, locked out or not. */}
         <Stack.Screen name="support" />
       </Stack>
+      </KeyboardAvoidingView>
     </ThemeProvider>
   );
 }
+
+const styles = StyleSheet.create({ flex: { flex: 1 } });

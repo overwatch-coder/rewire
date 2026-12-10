@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@cloudflare/react-native-webrtc": "^137.0.1",
+    "@cloudflare/react-native-webrtc": "^137.0.2",
     "@cloudflare/realtimekit-react-native": "^2.0.0",
     "@noble/hashes": "^2.5.0",
     "expo": "~58.1.2",

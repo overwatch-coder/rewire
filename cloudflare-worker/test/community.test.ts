@@ -346,6 +346,20 @@ describe('audio spaces', () => {
     expect(JSON.stringify(created)).not.toContain('meeting-1');
   });
 
+  test('people who blocked each other are hidden from each other in a room', async () => {
+    const [host, one, two] = [person(), person(), person()];
+    const { id } = await create(host);
+    await join(one, id);
+    const first = latestParticipant();
+    await join(two, id);
+    const second = latestParticipant();
+    await call('POST', `${C}/blocks`, { as: two, body: { type: 'participant', id: first } });
+    const hiddenFrom = async (as: string) => (await call('GET', `${C}/spaces/${id}`, { as })).body.hidden;
+    expect(await hiddenFrom(two)).toEqual([first]);
+    expect(await hiddenFrom(one)).toEqual([second]);
+    expect(await hiddenFrom(host)).toEqual([]);
+  });
+
   test('the host can mute and remove a guest, who cannot come back', async () => {
     const [host, guest] = [person(), person()];
     const { id } = await create(host);
