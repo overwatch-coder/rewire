@@ -9,10 +9,10 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.rewire"
+      "bundleIdentifier": "com.overwatchinc.rewire"
     },
     "android": {
-      "package": "com.anonymous.rewire",
+      "package": "com.overwatchinc.rewire",
       "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#09090B",
@@ -47,7 +47,6 @@
           "faceIDPermission": "Allow Rewire to verify your identity to unlock your private vault."
         }
       ],
-      "expo-sqlite",
       "expo-secure-store"
     ],
     "experiments": {

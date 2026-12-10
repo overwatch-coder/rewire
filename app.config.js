@@ -46,7 +46,6 @@ module.exports = ({ config }) => {
         },
       ],
       'expo-status-bar',
-      'expo-web-browser',
       ['expo-build-properties', androidBuildProperties],
     ],
   };
