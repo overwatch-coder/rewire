@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { CommunityApi, CommunityTarget, REPORT_REASONS, ReportReason } from '@/services/communityApi';
+import { Dialog } from '@/services/dialog';
 
 export type MenuTarget = CommunityTarget & { handle: string; mine: boolean; /** Sent along with a report. */ details?: string };
 
@@ -35,13 +36,13 @@ export function CommunityMenu({ target, onClose, onDone, extra = [] }: Props) {
       await task();
       onDone(target, action);
       onClose();
-      if (action === 'reported') Alert.alert(
+      if (action === 'reported') Dialog.alert(
         'Thank you',
         `We will review this within 24 hours.${target.type === 'participant' ? '' : ' You won’t see it again.'}`,
       );
     } catch (error) {
       setBusy(false);
-      Alert.alert('That did not go through', error instanceof Error ? error.message : 'Please try again.');
+      Dialog.alert('That did not go through', error instanceof Error ? error.message : 'Please try again.');
     }
   };
 
@@ -52,12 +53,12 @@ export function CommunityMenu({ target, onClose, onDone, extra = [] }: Props) {
       onClose();
     } catch (error) {
       setBusy(false);
-      Alert.alert('That did not go through', error instanceof Error ? error.message : 'Please try again.');
+      Dialog.alert('That did not go through', error instanceof Error ? error.message : 'Please try again.');
     }
   };
 
   const report = (reason: ReportReason) => run('reported', () => CommunityApi.report(target, reason, target.details));
-  const confirmBlock = () => Alert.alert(
+  const confirmBlock = () => Dialog.alert(
     `Block ${target.handle}?`,
     'You won’t see each other’s posts, comments or spaces. They are not told.',
     [
@@ -65,7 +66,7 @@ export function CommunityMenu({ target, onClose, onDone, extra = [] }: Props) {
       { text: 'Block', style: 'destructive', onPress: () => void run('blocked', () => CommunityApi.block(target)) },
     ]
   );
-  const confirmDelete = () => Alert.alert(
+  const confirmDelete = () => Dialog.alert(
     target.type === 'space' ? 'Close this space?' : `Delete this ${target.type}?`,
     target.type === 'space' ? 'Everyone will be disconnected.' : 'It will be removed for everyone.',
     [

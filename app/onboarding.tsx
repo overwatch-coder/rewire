@@ -15,7 +15,7 @@ import {
   ArrowLeft,
   Check,
   Lock,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,

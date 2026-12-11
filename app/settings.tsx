@@ -27,10 +27,13 @@ import {
   Award,
   ChevronRight,
   ExternalLink,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
+import { GuideSettings } from '@/components/GuideSettings';
+import { TrustedPeople } from '@/components/TrustedPeople';
+import { SecurityQuestionForm } from '@/components/SecurityQuestion';
 import { DisguiseSelector } from '@/components/DisguiseSelector';
 import { isPredictablePin, LockService } from '@/services/lock';
 import { confirmAndEraseEverything } from '@/services/eraseData';
@@ -84,6 +87,9 @@ export default function SettingsScreen() {
   const [draftPattern, setDraftPattern] = useState<number[]>([]);
   const [draftPin, setDraftPin] = useState('');
   const [lockSavedBanner, setLockSavedBanner] = useState('');
+
+  const [showQuestionEditor, setShowQuestionEditor] = useState(false);
+  const [questionSaved, setQuestionSaved] = useState(false);
 
   // Inline Recovery Plan editor inside Settings (never goes back to Onboarding)
   const [showPlanEditor, setShowPlanEditor] = useState(true);
@@ -861,6 +867,57 @@ export default function SettingsScreen() {
           )}
         </View>
 
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Security question</Text>
+          <View
+            style={[
+              styles.groupCard,
+              { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle, padding: 14, gap: 12 },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showQuestionEditor }}
+              onPress={() => {
+                void VaultService.triggerLightHaptic();
+                setShowQuestionEditor((open) => !open);
+                setQuestionSaved(false);
+              }}
+              style={styles.questionRow}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>
+                  {questionSaved ? 'Security question saved' : 'Change your question and answer'}
+                </Text>
+                <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+                  The only way back in if you forget your passcode
+                </Text>
+              </View>
+              {showQuestionEditor
+                ? <ChevronUp size={18} color={theme.textMuted} />
+                : <ChevronDown size={18} color={theme.textMuted} />}
+            </Pressable>
+            {showQuestionEditor && (
+              <SecurityQuestionForm
+                onSaved={() => {
+                  setShowQuestionEditor(false);
+                  setQuestionSaved(true);
+                }}
+              />
+            )}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>AI guide</Text>
+          <GuideSettings vaultState={vaultState} />
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>People you trust</Text>
+          <TrustedPeople />
+        </View>
+
         {/* 3. Discreet Vault Disguise (Presets + Custom Name & Icon Picker) */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
@@ -1177,7 +1234,7 @@ export default function SettingsScreen() {
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Help & privacy</Text>
           <View style={[styles.groupCard, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
             {([
-              { title: 'Get support', onPress: () => router.push('/support') },
+              { title: 'Get help', onPress: () => router.push('/support') },
               { title: 'Blocked people', onPress: () => router.push('/blocked') },
               { title: 'Privacy policy', url: PRIVACY_URL },
               { title: 'Community rules', url: RULES_URL },
@@ -1212,6 +1269,12 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  questionRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   safeArea: {
     flex: 1,
   },

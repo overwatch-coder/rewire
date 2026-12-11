@@ -25,3 +25,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## On-device AI
+
+- [llama.rn](https://github.com/mybigday/llama.rn) and [llama.cpp](https://github.com/ggml-org/llama.cpp) run the
+  downloaded AI model. Both are under the MIT License above: copyright (c) 2023 Jhen-Jie Hong, and copyright (c) 2023-2026 The ggml authors.
+- Gemma 4, by Google, is downloaded only if someone asks for it. It is under the
+  [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), in a smaller form made by Unsloth and made smaller again by us.

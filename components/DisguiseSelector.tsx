@@ -22,7 +22,7 @@ import {
   Heart,
   Folder,
   Sparkles,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { VaultService, DisguiseIconKey, VaultState } from '@/services/vault';
 import { isRunningInExpoGo } from '@/services/runtime';

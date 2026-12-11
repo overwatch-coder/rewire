@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Alert,
+  AccessibilityInfo,
   View,
   Text,
   TextInput,
@@ -11,16 +11,22 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowUp, LifeBuoy, ShieldCheck, Trash2 } from 'lucide-react-native';
+import { ArrowUp, Flag, LifeBuoy, ShieldCheck, Trash2 } from '@/components/icons';
 import Animated, {
   FadeInUp,
   LinearTransition,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
+import { useModel } from '@/components/GuideDownload';
+import { GuideSetUp } from '@/components/GuideSetUp';
 import { TopNav } from '@/components/TopNav';
-import { mentionsCrisis } from '@/services/crisis';
+import { crisisKind } from '@/services/crisis';
+import { guideReply } from '@/services/guide';
+import { currentEngine, needsSetUp } from '@/services/guide/engine';
+import { reportReply } from '@/services/guide/report';
 import { VaultService, JournalMessage, VaultState } from '@/services/vault';
+import { Dialog } from '@/services/dialog';
 
 const PROMPTS = [
   {
@@ -48,6 +54,10 @@ export default function ReflectGuideScreen() {
 
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [input, setInput] = useState('');
+  /** Null when the guide is quiet, otherwise what it has written so far. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const sendingRef = useRef(false);
+  const [reported, setReported] = useState<string[]>([]);
 
   useEffect(() => {
     const unsub = VaultService.subscribe((s) => {
@@ -55,10 +65,16 @@ export default function ReflectGuideScreen() {
     });
     return unsub;
   }, []);
+  useModel();
 
   const messages: JournalMessage[] = vaultState?.journalMessages ?? [];
   const lastEntry = messages.findLast((message) => message.role === 'user');
-  const showSupport = Boolean(lastEntry && mentionsCrisis(lastEntry.text));
+  const lastSafety = messages.at(-1)?.source === 'safety' ? messages.at(-1) : undefined;
+  const helpKind = lastSafety?.help ?? (lastEntry ? crisisKind(lastEntry.text) : null);
+  const showSupport = Boolean(lastSafety || helpKind);
+  const openHelp = (kind = helpKind ?? 'general') => router.push({ pathname: '/support', params: { kind } });
+  const usesAi = Boolean(vaultState?.aiGuide && currentEngine());
+  const locked = needsSetUp();
 
   const formatNow = () => {
     const d = new Date();
@@ -70,53 +86,55 @@ export default function ReflectGuideScreen() {
   };
 
   const sendExchange = async (userText: string) => {
-    const nowLabel = formatNow();
-    const userMsg: JournalMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      text: userText,
-      timestamp: nowLabel,
-    };
-    await VaultService.saveState((current) => ({
-      journalMessages: [...current.journalMessages, userMsg],
-    }));
-
-    setTimeout(async () => {
-      const latest = await VaultService.loadState();
-      const replyText = VaultService.generateLocalReflectionReply(
-        userText,
-        latest
-      );
-      const replyMsg: JournalMessage = {
-        id: `g-${Date.now()}`,
-        role: 'guide',
-        text: replyText,
-        timestamp: formatNow(),
-      };
-      await VaultService.saveState((current) => ({
-        journalMessages: [...current.journalMessages, replyMsg],
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setDraft('');
+    try {
+      const state = await VaultService.saveState((current) => ({
+        journalMessages: [...current.journalMessages, {
+          id: `u-${Date.now()}`,
+          role: 'user',
+          text: userText,
+          timestamp: formatNow(),
+        }],
       }));
-      setTimeout(() => {
-        scrollRef.current?.scrollToEnd({ animated: true });
-      }, 60);
-    }, 260);
+      // Instant replies feel like nobody read the message.
+      const [reply] = await Promise.all([
+        guideReply(userText, state, setDraft),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
+      await VaultService.saveState((current) => ({
+        journalMessages: [...current.journalMessages, {
+          id: `g-${Date.now()}`,
+          role: 'guide',
+          ...reply,
+          timestamp: formatNow(),
+        }],
+      }));
+      AccessibilityInfo.announceForAccessibility(reply.text);
+      // Show the ways to reach a person straight away. Nothing is called.
+      if (reply.help) openHelp(reply.help);
+    } finally {
+      sendingRef.current = false;
+      setDraft(null);
+    }
   };
 
   const handleSend = async () => {
     const trimmed = input.trim();
-    if (!trimmed) return;
+    if (!trimmed || sendingRef.current) return;
     void VaultService.triggerLightHaptic();
     setInput('');
     try {
       await sendExchange(trimmed);
     } catch {
       setInput(trimmed);
-      Alert.alert('Not saved', 'Your reflection could not be saved on this device. Please try again.');
+      Dialog.alert('Not saved', 'Your reflection could not be saved on this device. Please try again.');
     }
   };
 
   const confirmClear = () => {
-    Alert.alert('Delete all reflections?', 'This permanently removes every reflection on this device.', [
+    Dialog.alert('Delete all reflections?', 'This permanently removes every reflection on this device.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void handleClearVaultNotes() },
     ]);
@@ -129,11 +147,28 @@ export default function ReflectGuideScreen() {
         {
           id: `m-${Date.now()}`,
           role: 'guide',
-          text: 'On-device reflection history cleared from this device. Write freely whenever an urge or thought arises.',
+          text: 'All cleared. Write whenever you need to.',
           timestamp: formatNow(),
         },
       ],
     });
+  };
+
+  const confirmReport = (message: JournalMessage) => {
+    const send = async (reason: string) => {
+      try {
+        await reportReply(message.text, reason);
+        setReported((ids) => [...ids, message.id]);
+        Dialog.alert('Thank you', 'We’ll use it to make the guide better.');
+      } catch {
+        Dialog.alert('Not sent', 'Check your connection and try again.');
+      }
+    };
+    Dialog.alert('Report this reply?', 'This sends us the guide’s words, and nothing else. We can’t see who sent it or what you wrote.', [
+      { text: 'Harmful or offensive', onPress: () => void send('Harmful or offensive') },
+      { text: 'Wrong or unhelpful', onPress: () => void send('Wrong or unhelpful') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   return (
@@ -144,7 +179,6 @@ export default function ReflectGuideScreen() {
       <TopNav
         leftType="brand"
         title="Reflect"
-        subtitle="On-device guided reflection"
         rightType="lock"
       />
 
@@ -171,7 +205,9 @@ export default function ReflectGuideScreen() {
             <Text
               style={[styles.privacyBannerText, { color: theme.textSecondary }]}
             >
-              100% offline on-device vault · Never leaves your phone
+              {usesAi
+                ? 'An AI on your phone, not a therapist. Nothing you write leaves this phone.'
+                : 'Nothing you write leaves this phone.'}
             </Text>
           </View>
 
@@ -186,10 +222,13 @@ export default function ReflectGuideScreen() {
 
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={styles.chatContent}
+          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          contentContainerStyle={[styles.chatContent, locked && !lastEntry && styles.setUp]}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {messages.map((m, idx) => {
+          {/* Anything already written can still be read. */}
+          {(!locked || lastEntry) && messages.map((m, idx) => {
             const isUser = m.role === 'user';
             return (
               <Animated.View
@@ -222,24 +261,56 @@ export default function ReflectGuideScreen() {
                 >
                   {m.text}
                 </Text>
-                <Text
-                  style={[
-                    styles.timestampText,
-                    {
-                      color: isUser
-                        ? 'rgba(255, 255, 255, 0.72)'
-                        : theme.textMuted,
-                    },
-                  ]}
-                >
-                  {isUser ? `Saved locally · ${m.timestamp}` : `Offline Rule Engine · ${m.timestamp}`}
-                </Text>
+                <View style={styles.bubbleFooter}>
+                  <Text
+                    style={[
+                      styles.timestampText,
+                      {
+                        color: isUser
+                          ? 'rgba(255, 255, 255, 0.72)'
+                          : theme.textMuted,
+                      },
+                    ]}
+                  >
+                    {m.source === 'ai' ? `AI · ${m.timestamp}` : m.timestamp}
+                  </Text>
+                  {m.source === 'ai' && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={reported.includes(m.id) ? 'Reported' : 'Report this reply'}
+                      disabled={reported.includes(m.id)}
+                      hitSlop={14}
+                      onPress={() => confirmReport(m)}
+                      style={styles.reportBtn}
+                    >
+                      <Flag size={11} color={theme.textMuted} strokeWidth={2.2} />
+                      <Text style={[styles.timestampText, { color: theme.textMuted }]}>
+                        {reported.includes(m.id) ? 'Reported' : 'Report'}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               </Animated.View>
             );
           })}
+          {draft !== null && (
+            <View
+              accessibilityLabel={draft || 'The guide is writing'}
+              style={[
+                styles.bubble,
+                styles.assistantBubble,
+                { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle },
+              ]}
+            >
+              <Text style={[styles.bubbleText, { color: draft ? theme.textPrimary : theme.textMuted }]}>
+                {draft || 'Writing…'}
+              </Text>
+            </View>
+          )}
+          {locked && <GuideSetUp />}
         </ScrollView>
 
-        <View
+        {!locked && <View
           style={[
             styles.composerArea,
             {
@@ -251,11 +322,11 @@ export default function ReflectGuideScreen() {
           {showSupport && (
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push('/support')}
+              onPress={() => openHelp()}
               style={styles.supportBtn}
             >
               <LifeBuoy size={17} color="#FFFFFF" strokeWidth={2.2} />
-              <Text style={styles.supportText}>Get support</Text>
+              <Text style={styles.supportText}>Get help</Text>
             </Pressable>
           )}
           <ScrollView
@@ -263,9 +334,22 @@ export default function ReflectGuideScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.promptsRow}
           >
+            {!showSupport && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Get help from a person"
+                onPress={() => openHelp('general')}
+                style={[styles.promptChip, styles.helpChip, { backgroundColor: Palette.accentDangerSoft, borderColor: Palette.accentDangerBorder }]}
+              >
+                <LifeBuoy size={14} color={theme.dangerText} strokeWidth={2.3} />
+                <Text style={[styles.promptChipText, { color: theme.dangerText }]}>Get help</Text>
+              </Pressable>
+            )}
             {PROMPTS.map((p) => (
               <Pressable
                 key={p.label}
+                accessibilityRole="button"
+                disabled={draft !== null}
                 onPress={() => {
                   VaultService.triggerLightHaptic();
                   sendExchange(p.user).catch(() => {});
@@ -290,9 +374,11 @@ export default function ReflectGuideScreen() {
           <View style={styles.inputRow}>
             <TextInput
               value={input}
-              maxLength={250}
+              maxLength={500}
+              multiline
+              submitBehavior="submit"
               onChangeText={setInput}
-              placeholder="Log a private reflection (stored on device)..."
+              placeholder="What’s on your mind?"
               placeholderTextColor={theme.textMuted}
               onSubmitEditing={handleSend}
               returnKeyType="send"
@@ -307,16 +393,19 @@ export default function ReflectGuideScreen() {
               ]}
             />
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              disabled={draft !== null}
               onPress={handleSend}
               style={[
                 styles.sendBtn,
-                { backgroundColor: Palette.primaryPurple },
+                { backgroundColor: Palette.primaryPurple, opacity: draft === null ? 1 : 0.5 },
               ]}
             >
               <ArrowUp size={16} color="#FFFFFF" strokeWidth={2.4} />
             </Pressable>
           </View>
-        </View>
+        </View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -368,6 +457,10 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
     gap: 12,
   },
+  setUp: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
   bubble: {
     maxWidth: '85%',
     paddingVertical: 12,
@@ -390,6 +483,16 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '500',
   },
+  bubbleFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  reportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   composerArea: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -407,21 +510,24 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
+  helpChip: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   promptChipText: {
     fontSize: 12.5,
     fontWeight: '500',
   },
   inputRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: 8,
   },
   input: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
+    maxHeight: 120,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 14,
+    paddingVertical: 10,
     fontSize: 16,
   },
   sendBtn: {

@@ -5,14 +5,16 @@
 
 export type ModerationResult =
   | { ok: true }
-  | { ok: false; reason: 'crisis' | 'minor' | 'contact' | 'sexual' | 'abuse'; message: string };
+  | { ok: false; reason: keyof typeof MESSAGES; message: string };
 
-const MESSAGES = {
+export const MESSAGES = {
   crisis: 'It sounds like you may be going through something really hard. Please reach out to someone who can help right now.',
   minor: 'This community is for adults only.',
   contact: 'To keep everyone anonymous, posts cannot include links, emails, phone numbers or usernames.',
   sexual: 'This could be triggering for others here. Please rephrase it without explicit detail.',
   abuse: 'Please rephrase that respectfully.',
+  spam: 'This community is for support, so posts cannot sell or promote anything.',
+  held: 'Someone needs to check this one before it can appear. You don’t need to post it again.',
 } as const;
 
 const INVISIBLE = /[­​-‏‪-‮⁠-⁤﻿]/g;

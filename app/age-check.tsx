@@ -58,7 +58,7 @@ export default function AgeCheckScreen() {
             free and in confidence.
           </Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/support')} style={styles.primary}>
-            <Text style={styles.primaryText}>Get support</Text>
+            <Text style={styles.primaryText}>Get help</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={eraseAll} style={styles.secondary}>
             <Text style={styles.secondaryText}>Erase my data</Text>

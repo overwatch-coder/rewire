@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,7 +25,8 @@ import {
   Clock,
   Shuffle,
   LifeBuoy,
-} from 'lucide-react-native';
+  MessageCircle,
+} from '@/components/icons';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -40,6 +40,7 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
 import { ConfirmationSheet } from '@/components/ConfirmationSheet';
+import { needsSetUp } from '@/services/guide/engine';
 import { VaultService, VaultState } from '@/services/vault';
 import GameContentService, {
   shuffleGameItems,
@@ -47,6 +48,7 @@ import GameContentService, {
   WORD_BANK,
   WordItem,
 } from '@/services/gameContentService';
+import { Dialog } from '@/services/dialog';
 
 // ---------------------------------------------------------
 // 15 DIVERSE & CHALLENGING COGNITIVE GAMES
@@ -2841,11 +2843,14 @@ export default function EmergencySosScreen() {
     try {
       void VaultService.triggerSuccessHaptic();
       if (!loggedUrge) {
-        await VaultService.saveState((current) => ({ urgesPassed: current.urgesPassed + 1 }));
+        await VaultService.saveState((current) => ({
+          urgesPassed: current.urgesPassed + 1,
+          urgeTimes: [...current.urgeTimes, Date.now()].slice(-200),
+        }));
       }
       setLoggedUrge(true);
     } catch {
-      Alert.alert(
+      Dialog.alert(
         'Urge check-in not saved',
         'Your progress could not be updated. Please try again.'
       );
@@ -2854,7 +2859,7 @@ export default function EmergencySosScreen() {
 
   const requestLogUrgePassed = () => {
     if (loggedUrge) return;
-    Alert.alert(
+    Dialog.alert(
       'Log this urge as passed?',
       'This saves a self-reported check-in to your progress. Confirm only if the urge has passed for you.',
       [
@@ -2929,8 +2934,19 @@ export default function EmergencySosScreen() {
           style={[styles.supportLink, { borderColor: theme.borderSubtle, backgroundColor: theme.bgSurface }]}
         >
           <LifeBuoy size={16} color={Palette.accentDanger} strokeWidth={2.2} />
-          <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>In crisis? Get support</Text>
+          <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>In crisis? Get help</Text>
         </Pressable>
+        {/* An urge is no time to wait for a download. */}
+        {!needsSetUp() && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.replace('/(tabs)/ai-coach')}
+            style={[styles.supportLink, { borderColor: theme.borderSubtle, backgroundColor: theme.bgSurface }]}
+          >
+            <MessageCircle size={16} color={Palette.primaryPurple} strokeWidth={2.2} />
+            <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>Talk it through instead</Text>
+          </Pressable>
+        )}
 
         {/* 1. WHEEL VIEW */}
         {viewState === 'wheel' && (

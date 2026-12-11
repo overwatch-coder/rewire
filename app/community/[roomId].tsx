@@ -1,7 +1,7 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Headphones } from 'lucide-react-native';
+import { ArrowLeft, Headphones } from '@/components/icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { isRunningInExpoGo } from '@/services/runtime';

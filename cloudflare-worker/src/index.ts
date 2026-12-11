@@ -1,9 +1,10 @@
 import { adminPage, adminScript, isModerator } from './admin';
 import { errorResponse, HttpError, json, plainText, preflight, readBody } from './http';
-import { moderate } from './moderation';
+import { judge, type Category } from './judge';
+import { MESSAGES, moderate } from './moderation';
 import { policyPage } from './pages';
 import { addParticipant, createMeeting, muteParticipant, roomsConfigured } from './rooms';
-import { guestHandle, REPORT_REASONS, type CommunityStore, type ModeratorAction, type ReportReason, type Result, type TargetType } from './store';
+import { guestHandle, REPORT_REASONS, type CommunityStore, type ModeratorAction, type ReportReason, type Result, type Screening, type TargetType } from './store';
 
 export { StoryInteractions } from './legacy';
 export { CommunityStore } from './store';
@@ -29,11 +30,17 @@ export interface Env {
   ADMIN_TOKEN?: string;
   /** Shown on the policy pages. */
   SUPPORT_EMAIL?: string;
+  /** Cloudflare Workers AI. Without it, only the word checks run. */
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
+  /** Alerts that something needs a person. Off until both are set. */
+  EMAIL?: SendEmail;
+  MODERATOR_EMAIL?: string;
+  ALERT_SENDER?: string;
 }
 
 const INSTALLATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TARGET_TYPES: TargetType[] = ['post', 'comment', 'space', 'participant'];
-const ACTIONS: ModeratorAction[] = ['approve', 'remove', 'ban', 'unban'];
+const ACTIONS: ModeratorAction[] = ['approve', 'remove', 'ban', 'unban', 'restore'];
 
 /** Who is asking: a one-way hash of the app's random installation ID. */
 async function identify(request: Request): Promise<string> {
@@ -60,12 +67,32 @@ function publishable(text: string): string {
   return text;
 }
 
+const REFUSALS: Partial<Record<Category, keyof typeof MESSAGES>> = {
+  sexual: 'sexual', harassment: 'abuse', 'personal-info': 'contact', spam: 'spam',
+  // Whoever writes about hurting anyone is shown where to get help.
+  'self-harm': 'crisis',
+};
+
+function refuse(reason: keyof typeof MESSAGES): never {
+  throw new HttpError(422, MESSAGES[reason], reason);
+}
+
+/** The AI's say on something about to be published. Refuses clear rule-breaking. */
+async function screen(env: Env, store: DurableObjectStub<CommunityStore>, text: string): Promise<Screening> {
+  const verdict = (await store.claimAiCheck()) ? await judge(env, text) : null;
+  if (!verdict) return { checked: false };
+  if (verdict.decision === 'allow') return { checked: true };
+  if (verdict.decision === 'review') return { checked: true, held: verdict.category };
+  await store.count('stopped');
+  return refuse(verdict.decision === 'crisis' ? 'crisis' : REFUSALS[verdict.category] ?? 'abuse');
+}
+
 function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
   if (!allowed.includes(value as T)) throw new HttpError(400, 'Invalid request.');
   return value as T;
 }
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname, searchParams } = new URL(request.url);
   const { method } = request;
   if (method === 'OPTIONS') return preflight();
@@ -93,7 +120,19 @@ async function route(request: Request, env: Env): Promise<Response> {
       await store().enforceRooms();
       return json(result);
     }
+    if (method === 'DELETE' && parts[2] === 'guide' && parts[3]) return json(unwrap(await store().dismissGuideReport(parts[3])));
     throw new HttpError(404, 'Not found.');
+  }
+
+  // Someone flagging a reply from the on-device guide. Sent without any identity.
+  if (method === 'POST' && pathname === '/api/guide/reports') {
+    await limit(request, env.COMMUNITY_POST_LIMITER, 'guide:');
+    const body = await readBody(request);
+    const reply = plainText(body.reply).slice(0, 1500);
+    if (!reply) throw new HttpError(400, 'Invalid request.');
+    const result = unwrap(await store().reportGuide(reply, plainText(body.reason).slice(0, 60)));
+    ctx.waitUntil(store().reviewPending());
+    return json(result, 201);
   }
 
   if (parts[0] !== 'api' || parts[1] !== 'community') throw new HttpError(404, 'Not found.');
@@ -122,7 +161,11 @@ async function route(request: Request, env: Env): Promise<Response> {
       const text = plainText(body.body);
       if (text.length < 3 || text.length > 300) throw new HttpError(400, 'Post must be between 3 and 300 characters.');
       const days = Number(body.daysClean);
-      return json(unwrap(await store().createPost(viewer, publishable(text), Number.isInteger(days) ? Math.max(0, Math.min(days, 10_000)) : 0)), 201);
+      const screening = await screen(env, store(), publishable(text));
+      const post = unwrap(await store().createPost(viewer, text, Number.isInteger(days) ? Math.max(0, Math.min(days, 10_000)) : 0, screening));
+      if (screening.held || !screening.checked) ctx.waitUntil(store().reviewPending());
+      if (screening.held) refuse(screening.held === 'minor' ? 'minor' : 'held');
+      return json(post, 201);
     }
     if (at('DELETE', 1)) return json(unwrap(await store().deletePost(viewer, id)));
     if (at('POST', 2) && (sub === 'strength' || sub === 'relate')) {
@@ -134,7 +177,11 @@ async function route(request: Request, env: Env): Promise<Response> {
       await limit(request, env.COMMUNITY_COMMENT_LIMITER);
       const text = plainText((await readBody(request)).body);
       if (text.length < 2 || text.length > 300) throw new HttpError(400, 'Comment must be between 2 and 300 characters.');
-      return json(unwrap(await store().addComment(viewer, id, publishable(text))), 201);
+      const screening = await screen(env, store(), publishable(text));
+      const comment = unwrap(await store().addComment(viewer, id, text, screening));
+      if (screening.held || !screening.checked) ctx.waitUntil(store().reviewPending());
+      if (screening.held) refuse(screening.held === 'minor' ? 'minor' : 'held');
+      return json(comment, 201);
     }
     if (sub === 'comments' && at('DELETE', 3)) return json(unwrap(await store().deleteComment(viewer, id, subId)));
     if (sub === 'comments' && subAction === 'react' && at('POST', 4)) {
@@ -146,10 +193,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (section === 'reports' && at('POST', 0)) {
     await limit(request, env.COMMUNITY_REACTION_LIMITER);
     const body = await readBody(request);
-    return json(unwrap(await store().report(
+    const result = unwrap(await store().report(
       viewer, oneOf(body.type, TARGET_TYPES), plainText(body.id),
       oneOf<ReportReason>(body.reason, REPORT_REASONS), plainText(body.details).slice(0, 500),
-    )), 201);
+    ));
+    ctx.waitUntil(store().reviewPending());
+    return json(result, 201);
   }
 
   if (section === 'blocks') {
@@ -202,6 +251,7 @@ async function spaces(
     if (description.length < 10 || description.length > 220) throw new HttpError(400, 'Add a description between 10 and 220 characters.');
     publishable(title);
     publishable(description);
+    if ((await screen(env, store, `${title}\n${description}`)).held) refuse('abuse');
     unwrap(await store.claimSpace(viewer));
     const meetingId = await createMeeting(env, title);
     if (!meetingId) throw new HttpError(502, 'Could not create the live room. Please try again.');
@@ -235,9 +285,9 @@ async function spaces(
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (error) {
       return errorResponse(error);
     }

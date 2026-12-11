@@ -24,12 +24,20 @@ interface SecretHash {
   iterations: number;
 }
 
-interface LockRecord {
-  pin?: SecretHash;
-  pattern?: SecretHash;
+interface Attempts {
   failedAttempts: number;
   lockedUntil: number;
   lastFailureAt: number;
+}
+
+interface LockRecord extends Attempts {
+  pin?: SecretHash;
+  pattern?: SecretHash;
+  /** Security question, for getting back in after forgetting the passcode. */
+  question?: string;
+  answer?: SecretHash;
+  /** Counted apart from the passcode, so forgetting it does not use these up. */
+  answerAttempts?: Attempts;
   /** When someone who could not unlock asked to erase everything. */
   eraseRequestedAt?: number;
 }
@@ -38,10 +46,12 @@ export type VerifyResult =
   | { ok: true }
   | { ok: false; lockedUntil: number };
 
-const EMPTY: LockRecord = { failedAttempts: 0, lockedUntil: 0, lastFailureAt: 0 };
+const EMPTY: Attempts = { failedAttempts: 0, lockedUntil: 0, lastFailureAt: 0 };
 
 let record: LockRecord | null = null;
 let unlocked = false;
+/** The security question was just answered, so a new passcode may be set. */
+let resetAllowed = false;
 let holds = 0;
 let lockOnRelease = false;
 let heldSince = 0;
@@ -88,6 +98,21 @@ export function isPredictablePin(pin: string): boolean {
   return PREDICTABLE_PIN.test(pin);
 }
 
+/** Ignores capitals, spaces, punctuation and accents, which people forget. */
+export function normalizeAnswer(answer: string): string {
+  return answer.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/** Why an answer is too easy to guess, or null when it is fine. */
+export function answerProblem(question: string, answer: string): string | null {
+  const clean = normalizeAnswer(answer);
+  if (Array.from(clean).length < 4) return 'Use at least 4 letters or numbers.';
+  if (new Set(clean).size < 3) return 'That is too easy to guess.';
+  if (/^(password|passcode|answer|rewire|secret|idontknow|1234\d*)$/.test(clean)) return 'That is too easy to guess.';
+  if (normalizeAnswer(question).includes(clean)) return 'The answer must not be in the question.';
+  return null;
+}
+
 function patternSecret(nodes: number[]): string {
   return nodes.join('-');
 }
@@ -104,35 +129,38 @@ async function writeRecord(next: LockRecord): Promise<void> {
   record = next;
 }
 
-async function verify(kind: 'pin' | 'pattern', secret: string): Promise<VerifyResult> {
+async function verify(kind: 'pin' | 'pattern' | 'answer', secret: string): Promise<VerifyResult> {
   return serialize(async () => {
     const current = await readRecord();
     const stored = current[kind];
+    const attempts = kind === 'answer' ? current.answerAttempts ?? EMPTY : current;
+    const withAttempts = (next: Attempts): LockRecord =>
+      kind === 'answer' ? { ...current, answerAttempts: next } : { ...current, ...next };
     const now = Date.now();
     // Moving the clock back must not shorten a lockout.
-    const clockRolledBack = now < current.lastFailureAt;
+    const clockRolledBack = now < attempts.lastFailureAt;
     const lockedUntil = clockRolledBack
-      ? now + lockoutDuration(current.failedAttempts)
-      : current.lockedUntil;
+      ? now + lockoutDuration(attempts.failedAttempts)
+      : attempts.lockedUntil;
     if (lockedUntil > now) return { ok: false, lockedUntil };
     if (!stored) return { ok: false, lockedUntil: 0 };
 
     // Persist the miss before checking, so killing the app cannot skip it.
-    const failedAttempts = current.failedAttempts + 1;
+    const failedAttempts = attempts.failedAttempts + 1;
     const duration = lockoutDuration(failedAttempts);
-    const pending: LockRecord = {
-      ...current,
+    const pending: Attempts = {
       failedAttempts,
       lastFailureAt: now,
       lockedUntil: duration ? now + duration : 0,
     };
-    await writeRecord(pending);
+    await writeRecord(withAttempts(pending));
 
     const candidate = await hashSecret(secret, stored.salt, stored.iterations);
     if (!safeEqual(candidate, stored.hash)) return { ok: false, lockedUntil: pending.lockedUntil };
 
-    await writeRecord({ ...pending, failedAttempts: 0, lastFailureAt: 0, lockedUntil: 0 });
-    LockService.unlock();
+    await writeRecord(withAttempts(EMPTY));
+    if (kind === 'answer') resetAllowed = true;
+    else LockService.unlock();
     return { ok: true };
   });
 }
@@ -152,6 +180,9 @@ export const LockService = {
 
   hasPin: () => Boolean(record?.pin),
   hasPattern: () => Boolean(record?.pattern),
+  hasQuestion: () => Boolean(record?.question && record.answer),
+  question: () => record?.question ?? '',
+  answerLockedUntil: () => record?.answerAttempts?.lockedUntil ?? 0,
   lockedUntil: () => record?.lockedUntil ?? 0,
   isUnlocked: () => unlocked,
 
@@ -182,6 +213,7 @@ export const LockService = {
   },
 
   lock() {
+    resetAllowed = false;
     if (!unlocked) return;
     unlocked = false;
     emit();
@@ -214,24 +246,59 @@ export const LockService = {
     if (lockOnRelease && Date.now() - heldSince < HELD_GRACE) lockOnRelease = false;
   },
 
-  /** Sets credentials. Refused when a PIN already exists and the vault is locked. */
+  /**
+   * Sets credentials. Refused when a PIN already exists and the vault is
+   * locked, unless the security question was just answered. Resetting that way
+   * needs a new PIN, and drops the old pattern.
+   */
   async setCredentials(next: { pin?: string; pattern?: number[] }): Promise<void> {
     await serialize(async () => {
       const current = await readRecord();
-      if (current.pin && !unlocked) throw new Error('Unlock the vault before changing its lock.');
+      const resetting = Boolean(current.pin) && !unlocked;
+      if (resetting && !(resetAllowed && next.pin !== undefined)) {
+        throw new Error('Unlock the vault before changing its lock.');
+      }
       if (next.pin !== undefined && (!/^\d{4}$/.test(next.pin) || isPredictablePin(next.pin))) {
         throw new Error('Choose a less predictable 4-digit passcode.');
       }
       if (next.pattern !== undefined && next.pattern.length < 4) {
         throw new Error('Connect at least 4 dots.');
       }
+      const keptPattern = resetting ? undefined : current.pattern;
       await writeRecord({
         ...EMPTY,
         pin: next.pin !== undefined ? await createHash(next.pin) : current.pin,
-        pattern: next.pattern !== undefined ? await createHash(patternSecret(next.pattern)) : current.pattern,
+        pattern: next.pattern !== undefined ? await createHash(patternSecret(next.pattern)) : keptPattern,
+        question: current.question,
+        answer: current.answer,
+      });
+      resetAllowed = false;
+    });
+    emit();
+  },
+
+  /** Sets the security question. Only while unlocked. */
+  async setQuestion(question: string, answer: string): Promise<void> {
+    const asked = question.trim();
+    if (asked.length < 8) throw new Error('Write a longer question.');
+    const problem = answerProblem(asked, answer);
+    if (problem) throw new Error(problem);
+    await serialize(async () => {
+      const current = await readRecord();
+      if (!unlocked) throw new Error('Unlock the vault before changing its lock.');
+      await writeRecord({
+        ...current, question: asked, answer: await createHash(normalizeAnswer(answer)), answerAttempts: undefined,
       });
     });
     emit();
+  },
+
+  /** A right answer allows one new passcode. It does not unlock anything. */
+  verifyAnswer: (answer: string) => verify('answer', normalizeAnswer(answer)),
+
+  /** Gives up on a reset that was allowed but not finished. */
+  cancelReset() {
+    resetAllowed = false;
   },
 
   /** Moves plain-text credentials from older vaults into hashed storage. */
@@ -257,6 +324,7 @@ export const LockService = {
     });
     lockOnRelease = false;
     unlocked = false;
+    resetAllowed = false;
     emit();
   },
 };

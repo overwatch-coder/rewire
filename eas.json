@@ -7,13 +7,13 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      }
-    },
-    "phone-test": {
-      "extends": "release",
+      },
       "env": {
         "REWIRE_BUILD_ARCHS": "arm64-v8a"
       }
+    },
+    "phone-test": {
+      "extends": "release"
     },
     "development": {
       "extends": "release",

@@ -12,6 +12,14 @@ POSTING_ENABLED = "true"
 # Shown on the public policy pages.
 SUPPORT_EMAIL = "overwatchcoder@gmail.com"
 
+# Checks posts and reports against the community rules. Nothing is kept by it.
+[ai]
+binding = "AI"
+
+# Emails the moderator when something needs a decision. See README.md.
+[[send_email]]
+name = "EMAIL"
+
 [[routes]]
 pattern = "api.overwatchinc.me"
 custom_domain = true

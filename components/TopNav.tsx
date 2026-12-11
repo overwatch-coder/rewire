@@ -6,7 +6,7 @@ import {
   Users,
   Fingerprint,
   SlidersHorizontal,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { RewireMark } from '@/components/RewireMark';
 import { getActiveDisguiseInfo } from '@/components/DisguiseSelector';

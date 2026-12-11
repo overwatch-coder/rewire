@@ -4,9 +4,12 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [
     cloudflareTest({
+      // Tests never reach the real AI.
+      remoteBindings: false,
       wrangler: { configPath: './wrangler.toml' },
       miniflare: {
         bindings: {
+          MODERATOR_EMAIL: 'moderator@example.com',
           ADMIN_TOKEN: 'test-moderator-token-0123456789',
           SPACES_ENABLED: 'true',
           REALTIMEKIT_ACCOUNT_ID: 'account',

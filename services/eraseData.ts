@@ -1,7 +1,10 @@
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { CommunityApi } from './communityApi';
 import { resetCommunityIdentity } from './communityIdentity';
+import { unloadModel } from './guide/engine';
+import { deleteModel } from './guide/model';
 import { VaultService } from './vault';
+import { Dialog } from './dialog';
 
 async function resetHomeIcon() {
   if (Platform.OS !== 'ios') return;
@@ -18,17 +21,12 @@ async function resetHomeIcon() {
 async function eraseDevice() {
   await resetHomeIcon();
   await VaultService.eraseAll();
+  // Not private, but it should not outlive everything else.
+  await unloadModel().then(deleteModel).catch(() => {});
   resetCommunityIdentity();
 }
 
-function ask(title: string, message: string, confirm: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    Alert.alert(title, message, [
-      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-      { text: confirm, style: 'destructive', onPress: () => resolve(true) },
-    ], { cancelable: true, onDismiss: () => resolve(false) });
-  });
-}
+const ask = (title: string, message: string, confirm: string) => Dialog.confirm(title, message, confirm, { destructive: true });
 
 /**
  * Asks, then deletes this person's community posts and everything on the
@@ -56,7 +54,7 @@ export async function confirmAndEraseEverything(): Promise<boolean> {
     await eraseDevice();
     return true;
   } catch {
-    Alert.alert('Could not erase everything', 'Restart your phone and try again.');
+    Dialog.alert('Could not erase everything', 'Restart your phone and try again.');
     return false;
   }
 }

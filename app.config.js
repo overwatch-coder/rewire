@@ -9,7 +9,24 @@ module.exports = ({ config }) => {
       extraProguardRules: [
         '-keep class realtimekit.org.webrtc.** { *; }',
         '-dontwarn org.chromium.build.BuildHooksAndroid',
+        '-keep class com.rnllama.** { *; }',
       ].join('\n'),
+      // llama.rn ships itself seven times, tuned for different chips. These two run
+      // on every 64-bit phone, and leaving the rest out saves over 100 MB.
+      packagingOptions: {
+        exclude: [
+          ...['v8', 'v8_2', 'v8_2_i8mm', 'v8_2_dotprod_i8mm', 'v8_2_dotprod_i8mm_hexagon_opencl'].flatMap((variant) => [
+            `**/librnllama_${variant}.so`,
+            `**/librnllama_jni_${variant}.so`,
+          ]),
+          '**/libggml-htp-*.so',
+        ],
+      },
+      enableMinifyInReleaseBuilds: true,
+      enableShrinkResourcesInReleaseBuilds: true,
+      // Compresses the APK we share, which halves the download. Google Play
+      // compresses its own downloads, and this would make the app bigger once installed.
+      useLegacyPackaging: process.env.EAS_BUILD_PROFILE !== 'production',
       ...(buildArchs?.length ? { buildArchs } : {}),
     },
   };
@@ -31,6 +48,7 @@ module.exports = ({ config }) => {
       ...(config.plugins ?? []),
       './plugins/withRealtimeKitAndroid',
       './plugins/withDisguiseIos',
+      './plugins/withLeanLlama',
       [
         '@cloudflare/realtimekit-react-native',
         {
@@ -50,6 +68,7 @@ module.exports = ({ config }) => {
         },
       ],
       'expo-status-bar',
+      ['llama.rn', { forceCxx20: false, enableOpenCLAndHexagon: false }],
       ['expo-build-properties', androidBuildProperties],
     ],
   };

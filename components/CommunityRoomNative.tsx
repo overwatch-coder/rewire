@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from 'lucide-react-native';
+import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from '@/components/icons';
 import type { Message } from '@cloudflare/realtimekit';
 import { useRealtimeKitClient } from '@cloudflare/realtimekit-react-native';
 import { Palette, useResolveTheme } from '@/constants/Theme';
@@ -10,6 +10,7 @@ import { CommunityMenu, MenuTarget } from '@/components/CommunityMenu';
 import { CommunityApi, CommunityError } from '@/services/communityApi';
 import { LockService } from '@/services/lock';
 import { moderate } from '@/cloudflare-worker/src/moderation';
+import { Dialog } from '@/services/dialog';
 
 /** `id` is the one our server knows them by. */
 type Guest = { id: string; name: string };
@@ -199,7 +200,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
       await leaveRoom();
       if (router.canGoBack()) router.back();
     } catch (closeError) {
-      Alert.alert('Could not close the space', closeError instanceof CommunityError ? closeError.message : 'Please try again.');
+      Dialog.alert('Could not close the space', closeError instanceof CommunityError ? closeError.message : 'Please try again.');
     } finally {
       setClosing(false);
     }
@@ -233,7 +234,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
         }
         await meeting.self.disableAudio().catch(() => {});
         setMicEnabled(false);
-        Alert.alert('Your microphone is off', 'You can still listen and chat. To speak, allow the microphone for this app in your phone’s settings.', [
+        Dialog.alert('Your microphone is off', 'You can still listen and chat. To speak, allow the microphone for this app in your phone’s settings.', [
           { text: 'Not now', style: 'cancel' },
           { text: 'Open settings', onPress: () => { void Linking.openSettings(); } },
         ]);
@@ -248,9 +249,9 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     if (!message || !meeting || sending) return;
     const verdict = moderate(message);
     if (!verdict.ok) {
-      Alert.alert(verdict.reason === 'crisis' ? 'You’re not alone' : 'Not sent', verdict.message, verdict.reason === 'crisis' ? [
+      Dialog.alert(verdict.reason === 'crisis' ? 'You’re not alone' : 'Not sent', verdict.message, verdict.reason === 'crisis' ? [
         { text: 'Not now', style: 'cancel' },
-        { text: 'Get support', onPress: () => router.push('/support') },
+        { text: 'Get help', onPress: () => router.push('/support') },
       ] : undefined);
       return;
     }

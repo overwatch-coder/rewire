@@ -7,6 +7,7 @@ import { AppState, KeyboardAvoidingView, LogBox, Platform, StyleSheet } from 're
 import 'react-native-reanimated';
 
 import { ResolveThemeProvider, useResolveTheme } from '@/constants/Theme';
+import { DialogHost } from '@/components/DialogHost';
 import { VaultUnavailable } from '@/components/VaultUnavailable';
 import { useAppStatus } from '@/services/appStatus';
 import { LockService } from '@/services/lock';
@@ -109,7 +110,7 @@ function RootLayoutNav() {
         <Stack.Protected guard={status === 'new' || status === 'age-check'}>
           <Stack.Screen name="age-check" />
         </Stack.Protected>
-        <Stack.Protected guard={status === 'needs-setup' || status === 'locked'}>
+        <Stack.Protected guard={status === 'needs-setup' || status === 'needs-question' || status === 'locked'}>
           <Stack.Screen
             name="vault-lock"
             options={{
@@ -163,6 +164,7 @@ function RootLayoutNav() {
         <Stack.Screen name="support" />
       </Stack>
       </KeyboardAvoidingView>
+      <DialogHost />
     </ThemeProvider>
   );
 }

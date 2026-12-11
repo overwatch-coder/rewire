@@ -6,7 +6,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Delete } from 'lucide-react-native';
+import { Delete } from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 
 const ROWS = [
