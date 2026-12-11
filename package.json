@@ -57,7 +57,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "worker:check": "npm --prefix cloudflare-worker run check",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run worker:check && expo-doctor"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run worker:check && npx expo-doctor"
   },
   "overrides": {
     "@cloudflare/react-native-webrtc": {
