@@ -33,11 +33,10 @@ Open `/admin` and enter the moderator token. Banning removes everything that per
 
 ### Email alerts
 
-Off until you set them up. They say only that something is waiting. The address to send to is already set; `npx wrangler secret put MODERATOR_EMAIL` changes it.
+They say only that something is waiting, and come from `alerts@overwatchinc.me`. To change who gets them:
 
-1. In the Cloudflare dashboard, open **Compute → Email Service → Email Sending** and add `overwatchinc.me`.
-2. Under **Email Routing → Destination addresses**, add the address, then click the link Cloudflare emails to it.
-3. Remove the `#` from the two `send_email` lines in `wrangler.toml`, and deploy.
+1. `npx wrangler email routing addresses create <address>`, then click the link Cloudflare emails to it.
+2. `npx wrangler secret put MODERATOR_EMAIL` and enter the same address.
 
 To replace the token: `npx wrangler secret put ADMIN_TOKEN` (24 characters or more).
 
