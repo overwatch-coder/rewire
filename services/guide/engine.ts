@@ -65,8 +65,8 @@ async function askApple({ system, user, maxTokens, temperature, onText, signal }
 
 // --- The downloaded model --------------------------------------------------
 
-/** Kept in memory this long after the last question, as loading takes seconds. */
-const KEEP_LOADED = 2 * 60_000;
+/** Kept in memory this long after the last use, as loading takes seconds. */
+const KEEP_LOADED = 5 * 60_000;
 
 let loaded: Promise<LlamaContext> | null = null;
 let asking = 0;
@@ -89,6 +89,19 @@ function load(): Promise<LlamaContext> {
     loading.catch(() => { if (loaded === loading) loaded = null; });
   }
   return loaded;
+}
+
+/** Loads the downloaded model ahead of time while the person is on Reflect. */
+export function warmUpModel(): void {
+  if (currentEngine() !== 'downloaded' || loaded) return;
+  void load()
+    .then(() => {
+      if (!asking) {
+        clearTimeout(timer);
+        timer = setTimeout(() => void unloadModel(), KEEP_LOADED);
+      }
+    })
+    .catch(() => {});
 }
 
 /** Frees the memory the model uses. */
