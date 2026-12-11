@@ -20,6 +20,10 @@ module.exports = ({ config }) => {
       ...config.ios,
       infoPlist: {
         ...config.ios?.infoPlist,
+        // Set here so the RealtimeKit plugin does not add "voip", which is only
+        // for apps that take incoming calls.
+        UIBackgroundModes: ['audio'],
+        NSCameraUsageDescription: 'Rewire does not use your camera.',
         NSMicrophoneUsageDescription: 'Allow Rewire to use your microphone when you choose to speak in a community space.',
       },
     },
@@ -46,7 +50,6 @@ module.exports = ({ config }) => {
         },
       ],
       'expo-status-bar',
-      'expo-web-browser',
       ['expo-build-properties', androidBuildProperties],
     ],
   };

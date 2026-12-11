@@ -11,12 +11,24 @@ import android.graphics.RectF
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.view.WindowManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class LauncherDisguiseModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("LauncherDisguise")
+
+    // Hides app content in the recents screen without blocking the user's own
+    // screenshots where the platform allows it (Android 13+).
+    Function("enablePrivacyShield") {
+      shieldEnabled = true
+      applyPrivacyShield()
+    }
+
+    OnActivityEntersForeground {
+      if (shieldEnabled) applyPrivacyShield()
+    }
 
     Function("requestPinShortcut") { label: String, iconName: String ->
       val context = appContext.reactContext?.applicationContext ?: return@Function false
@@ -38,6 +50,19 @@ class LauncherDisguiseModule : Module() {
         .setIntent(launchIntent)
         .build()
       manager.requestPinShortcut(shortcut, null)
+    }
+  }
+
+  private var shieldEnabled = false
+
+  private fun applyPrivacyShield() {
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        activity.setRecentsScreenshotEnabled(false)
+      } else {
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
     }
   }
 

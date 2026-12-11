@@ -25,6 +25,7 @@ import {
   Dices,
   Clock,
   Shuffle,
+  LifeBuoy,
 } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
@@ -84,10 +85,10 @@ const FIFTEEN_GAMES: GameMeta[] = [
   { id: 'stroop', title: 'Stroop Clash', category: 'Focus', desc: 'Tap ink color, not the word (Inhibition test)', color: '#3B82F6' },
   { id: 'nback', title: 'N-Back Flash', category: 'Focus', desc: 'Determine if cell matches position 1 step ago', color: '#8B5CF6' },
   { id: 'goNoGo', title: 'Go / No-Go', category: 'Focus', desc: 'Tap Green instantly, hold back on Red', color: '#10B981' },
-  { id: 'math', title: 'Math Sprint', category: 'Logic', desc: '30s rapid mental arithmetic calculations', color: '#F43F5E' },
+  { id: 'math', title: 'Math Sprint', category: 'Logic', desc: 'Ten quick sums in your head', color: '#F43F5E' },
   { id: 'scramble', title: 'Word Solver', category: 'Logic', desc: 'Unscramble jumbled focus & recovery words', color: '#6366F1' },
-  { id: 'speedSort', title: 'Speed Sorter', category: 'Logic', desc: 'Rapidly categorize incoming stimuli into bins', color: '#14B8A6' },
-  { id: 'oddOne', title: 'Odd One Out', category: 'Arcade', desc: 'Spot the subtle visual anomaly before time runs out', color: '#EAB308' },
+  { id: 'speedSort', title: 'Speed Sorter', category: 'Logic', desc: 'Sort each item as helpful or not', color: '#14B8A6' },
+  { id: 'oddOne', title: 'Odd One Out', category: 'Arcade', desc: 'Spot the one that is different', color: '#EAB308' },
   { id: 'colorFlow', title: 'Color Flow', category: 'Arcade', desc: 'Repeat expanding color rhythm waves', color: '#D946EF' },
   { id: 'tapper', title: 'Target Rush', category: 'Somatic', desc: 'Score maximum hits in 30s jumping arena', color: '#0284C7' },
   { id: 'reflex', title: 'Reflex Check', category: 'Somatic', desc: 'Practice a simple visual reaction task', color: '#84CC16' },
@@ -98,17 +99,17 @@ const GAME_INSTRUCTIONS: Record<GameId, string> = {
   chimp: 'Memorize where the numbers are. Tap 1, then 2, and continue in order as the numbers hide.',
   tileMatch: 'Tap two tiles to reveal them. Find and remember the matching symbol pairs.',
   digits: 'Memorize the number shown, then enter it after it disappears. The sequence gets longer.',
-  path: 'Watch the path light up, then tap the same squares in the same order.',
+  path: 'Remember the numbered path, then tap the same squares in the same order.',
   stroop: 'Choose the button that names the text color, ignoring the word written on screen.',
   nback: 'Compare the glowing square with the square from the previous turn. Choose Match if they are in the same place; otherwise choose No Match.',
   math: 'Solve each addition problem and tap its answer. Complete all 10 rounds.',
   scramble: 'Tap the letters in the right order to make the recovery word. Use the clue if you need help.',
-  oddOne: 'Find and tap the one shape that is different from the others before time runs out.',
+  oddOne: 'Find and tap the one shape that is different from the others.',
   tapper: 'Tap the moving target as it jumps around the board. Score as many hits as you can before time runs out.',
   reflex: 'Tap to arm the round, wait for the panel to turn green, then tap as quickly as you can.',
-  goNoGo: 'Tap when the green signal appears. Do not tap on red.',
-  speedSort: 'Read the item and tap the category it belongs to. Sort each item before the next appears.',
-  colorFlow: 'Watch the color pads light up, then repeat the sequence in the same order. Each stage adds a color.',
+  goNoGo: 'Tap while the panel is green. When it turns red, do nothing until it changes.',
+  speedSort: 'Read the item and tap the category it belongs to. Take your time.',
+  colorFlow: 'Follow the row of dots and tap the same colors in the same order. Each stage adds a color.',
 };
 
 const NUM_SLICES = FIFTEEN_GAMES.length;
@@ -138,7 +139,7 @@ function SpinWheelView({
     if (isSpinning) return;
     setIsSpinning(true);
     setLandedGame(null);
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     try {
       wheelSound.volume = 0.32;
       void wheelSound.seekTo(0).then(() => wheelSound.play()).catch(() => {});
@@ -189,7 +190,7 @@ function SpinWheelView({
     setTimeout(async () => {
       setIsSpinning(false);
       setLandedGame(selected);
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
 
       // Automatically transition away to the selected game screen
       setTimeout(() => {
@@ -225,7 +226,7 @@ function SpinWheelView({
           Emergency Game Roulette
         </Text>
         <Text style={[styles.wheelSubTitle, { color: theme.textSecondary }]}>
-          Spin to randomly pick 1 of 15 high-intensity cognitive challenges
+          Spin to randomly pick 1 of 15 short games
         </Text>
       </View>
 
@@ -489,7 +490,7 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     for (let i = 0; i < s.length; i++) {
       await new Promise((r) => setTimeout(r, 400));
       setLitPad(s[i]);
-      await VaultService.triggerMediumHaptic();
+      void VaultService.triggerMediumHaptic();
       await new Promise((r) => setTimeout(r, 400));
       setLitPad(null);
     }
@@ -498,7 +499,7 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   const handlePad = async (idx: number) => {
     if (isShowing) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setUserLitPad(idx);
     setTimeout(() => setUserLitPad(null), 220);
 
@@ -507,10 +508,11 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
     const step = next.length - 1;
     if (next[step] !== seq[step]) {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
       if (level >= 3) {
         setIsFinished(true);
       } else {
+        setIsShowing(true);
         setFeedback('Pattern mismatch! Replaying...');
         setTimeout(() => {
           setFeedback(null);
@@ -521,7 +523,7 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     }
 
     if (next.length === seq.length) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       if (level >= 5) {
         setIsFinished(true);
         return;
@@ -530,6 +532,7 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
       setLevel(nextLevel);
       const extended = [...seq, Math.floor(Math.random() * 4)];
       setSeq(extended);
+      setIsShowing(true);
       setTimeout(() => playSeq(extended), 700);
     }
   };
@@ -541,7 +544,7 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Simon Grid"
         category="Memory game"
         heroStat={`Level ${level} Pattern`}
-        heroLabel="Sensory Sequence Solved"
+        heroLabel="Highest level reached"
         tier={level >= 4 ? 'Sequence complete' : 'Keep practicing'}
         stats={[
           { label: 'Max Level', value: `Level ${level}` },
@@ -582,6 +585,8 @@ function GameSimon({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           return (
             <Pressable
               key={padIdx}
+              accessibilityRole="button"
+              accessibilityLabel={`${['Purple', 'Blue', 'Green', 'Amber'][padIdx]} pad${isLit ? ', lit' : ''}`}
               onPress={() => handlePad(padIdx)}
               style={({ pressed }) => [
                 styles.simonPad,
@@ -662,13 +667,13 @@ function GameChimpTest({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     }
 
     if (num === nextExpected) {
-      await VaultService.triggerLightHaptic();
+      void VaultService.triggerLightHaptic();
       const updated = { ...positions };
       delete updated[cellIdx];
       setPositions(updated);
 
       if (nextExpected === levelCount) {
-        await VaultService.triggerSuccessHaptic();
+        void VaultService.triggerSuccessHaptic();
         const nextSolved = solvedCount + 1;
         setSolvedCount(nextSolved);
         if (levelCount >= 7) {
@@ -682,7 +687,7 @@ function GameChimpTest({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         setNextExpected((prev) => prev + 1);
       }
     } else {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
       if (solvedCount >= 1) {
         setIsFinished(true);
       } else {
@@ -702,7 +707,7 @@ function GameChimpTest({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Chimp Test"
         category="Memory game"
         heroStat={`${levelCount} Numbers`}
-        heroLabel="Working Memory Spatial Matrix"
+        heroLabel="Numbers remembered"
         tier={levelCount >= 6 ? 'Challenge complete' : 'Keep practicing'}
         stats={[
           { label: 'Matrix Depth', value: `${levelCount} tiles` },
@@ -820,7 +825,7 @@ function GameTileMatch({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   const handleFlip = async (idx: number) => {
     if (selected.length >= 2 || cards[idx].flipped || cards[idx].matched) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
 
     const updated = [...cards];
     updated[idx].flipped = true;
@@ -833,7 +838,7 @@ function GameTileMatch({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
       setFlips((f) => f + 1);
       const [first, second] = next;
       if (cards[first].symbol === cards[second].symbol) {
-        await VaultService.triggerSuccessHaptic();
+        void VaultService.triggerSuccessHaptic();
         setTimeout(() => {
           setCards((prev) =>
             prev.map((c, i) => (i === first || i === second ? { ...c, matched: true } : c))
@@ -894,6 +899,8 @@ function GameTileMatch({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         {cards.map((c, idx) => (
           <Pressable
             key={c.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Tile ${idx + 1}${c.flipped || c.matched ? `, ${c.symbol}` : ''}`}
             onPress={() => handleFlip(idx)}
             style={({ pressed }) => [
               styles.tileCard,
@@ -969,11 +976,11 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   const handleEntry = async (entry: string) => {
     if (stage !== 'recall' || entry.length !== target.length) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setInput(entry);
 
     if (entry === target) {
-        await VaultService.triggerSuccessHaptic();
+        void VaultService.triggerSuccessHaptic();
         if (level >= 8) {
           setIsFinished(true);
           return;
@@ -981,7 +988,7 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         setLevel((l) => Math.min(8, l + 1));
         setStage('win');
     } else {
-        await VaultService.triggerErrorHaptic();
+        void VaultService.triggerErrorHaptic();
         setFeedback(`Mismatch! Target code was: ${target}`);
         setTimeout(() => {
           setFeedback(null);
@@ -1005,7 +1012,7 @@ function GameDigits({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Digit Span"
         category="Memory game"
         heroStat={`${level} Digits`}
-        heroLabel="Peak Security Code Recall"
+        heroLabel="Longest number recalled"
         tier={level >= 7 ? 'Digit challenge complete' : 'Keep practicing'}
         stats={[
           { label: 'Span Length', value: `${level} digits` },
@@ -1143,14 +1150,14 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   }, []);
 
   const handleStep = async (idx: number) => {
-    if (showing) return;
-    await VaultService.triggerLightHaptic();
+    if (showing || feedback || input.length >= path.length) return;
+    void VaultService.triggerLightHaptic();
     const next = [...input, idx];
     setInput(next);
 
     const step = next.length - 1;
     if (next[step] !== path[step]) {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
       setFeedback('Wrong path step! Retrying...');
       setTimeout(() => {
         setFeedback(null);
@@ -1160,7 +1167,7 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     }
 
     if (next.length === path.length) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       const nextScore = score + 1;
       setScore(nextScore);
       if (nextScore >= 5) {
@@ -1178,7 +1185,7 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Path Trace"
         category="Memory game"
         heroStat={`${score}/5 Paths`}
-        heroLabel="Labyrinth Navigation Reconstructed"
+        heroLabel="Paths remembered"
         tier={score >= 4 ? 'Path challenge complete' : 'Keep practicing'}
         stats={[
           { label: 'Paths Traced', value: `${score}/5` },
@@ -1200,7 +1207,7 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     <View style={styles.innerGameCol}>
       <View style={styles.gameInfoRow}>
         <Text style={[styles.gameSubtitle, { color: feedback ? '#F43F5E' : theme.textSecondary }]}>
-          {feedback || (showing ? 'Memorize green path!' : `Trace path · Path ${score + 1}/5`)}
+          {feedback || (showing ? 'Remember the path' : `Trace path · Path ${score + 1}/5`)}
         </Text>
         <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
@@ -1216,6 +1223,8 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           return (
             <Pressable
               key={idx}
+              accessibilityRole="button"
+              accessibilityLabel={`Square ${idx + 1}${showing && isPath ? `, step ${path.indexOf(idx) + 1}` : ''}`}
               onPress={() => handleStep(idx)}
               style={({ pressed }) => [
                 styles.pathCell,
@@ -1232,7 +1241,11 @@ function GamePathTrace({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
                 },
               ]}
             >
-              {isTapped && <Check size={16} color="#FFFFFF" strokeWidth={3} />}
+              {showing && isPath ? (
+                <Text style={styles.pathStep}>{path.indexOf(idx) + 1}</Text>
+              ) : (
+                isTapped && <Check size={16} color="#FFFFFF" strokeWidth={3} />
+              )}
             </Pressable>
           );
         })}
@@ -1278,10 +1291,10 @@ function GameStroop({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const handleChoice = async (idx: number) => {
     const isCorrect = idx === colorIdx;
     if (isCorrect) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       setScore((s) => s + 1);
     } else {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
     }
 
     if (round >= TOTAL_ROUNDS) {
@@ -1299,7 +1312,7 @@ function GameStroop({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Stroop Clash"
         category="Focus game"
         heroStat={`${score}/${TOTAL_ROUNDS} Correct`}
-        heroLabel="Color-Word Interference Inhibited"
+        heroLabel="Colors named correctly"
         tier={score >= 8 ? 'Round complete' : 'Keep practicing'}
         stats={[
           { label: 'Inhibition Score', value: `${score}/${TOTAL_ROUNDS}` },
@@ -1390,10 +1403,10 @@ function GameNBack({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     const lastPos = history[history.length - 1];
     const isActualMatch = currentPos === lastPos;
     if (userClaimedMatch === isActualMatch) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       setScore((s) => s + 1);
     } else {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
     }
 
     if (trials >= TOTAL_TRIALS) {
@@ -1411,7 +1424,7 @@ function GameNBack({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="N-Back Flash"
         category="Focus game"
         heroStat={`${score}/${TOTAL_TRIALS} Matches`}
-        heroLabel="1-Back Spatial Working Memory"
+        heroLabel="Positions judged correctly"
         tier={score >= 8 ? 'Round complete' : 'Keep practicing'}
         stats={[
           { label: 'Accuracy', value: `${score * 10}%` },
@@ -1506,10 +1519,10 @@ function GameMath({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const handleAns = async (val: number) => {
     const isCorrect = val === q.ans;
     if (isCorrect) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       setScore((s) => s + 1);
     } else {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
     }
 
     if (round >= TOTAL_ROUNDS) {
@@ -1529,7 +1542,7 @@ function GameMath({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Math Sprint"
         category="Logic Challenge"
         heroStat={`${finalScore}/${round} Solved`}
-        heroLabel="Rapid Arithmetic Sprint Completed"
+        heroLabel="Sums solved"
         tier={finalScore >= 8 ? 'Arithmetic challenge complete' : 'Practice round complete'}
         stats={[
           { label: 'Accuracy', value: `${Math.round((finalScore / Math.max(1, round)) * 100)}%` },
@@ -1655,13 +1668,14 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   }, []);
 
   const handleLetter = async (char: string) => {
-    await VaultService.triggerLightHaptic();
+    if (input.length >= wordItem.word.length) return;
+    void VaultService.triggerLightHaptic();
     const nextInput = input + char;
     setInput(nextInput);
 
     if (nextInput.length === wordItem.word.length) {
       if (nextInput === wordItem.word) {
-        await VaultService.triggerSuccessHaptic();
+        void VaultService.triggerSuccessHaptic();
         const nextScore = score + 1;
         setScore(nextScore);
         setFeedback(`✨ "${wordItem.word}" · ${wordItem.meaning}`);
@@ -1678,7 +1692,7 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           }, 1100);
         }
       } else {
-        await VaultService.triggerErrorHaptic();
+        void VaultService.triggerErrorHaptic();
         setFeedback('Incorrect arrangement! Try again');
         setTimeout(() => {
           setFeedback(null);
@@ -1690,7 +1704,7 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   const handleBackspace = async () => {
     if (input.length > 0) {
-      await VaultService.triggerLightHaptic();
+      void VaultService.triggerLightHaptic();
       setInput((prev) => prev.slice(0, -1));
     }
   };
@@ -1749,7 +1763,7 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Sparkles size={13} color="#6366F1" strokeWidth={2.4} />
             <Text style={[styles.gameSubtitle, { color: '#6366F1', fontWeight: '700' }]}>
-              Local word list · {wordItem.category}
+              {wordItem.category}
             </Text>
           </View>
           <Text
@@ -1787,7 +1801,7 @@ function GameScramble({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
       {/* Word Slots Display */}
       <View style={[styles.scrambleDisplayBox, { backgroundColor: theme.bgSurfaceSoft, borderColor: theme.borderSubtle, borderWidth: 1 }]}>
-        <Text style={[styles.scrambleInputText, { color: Palette.primaryPurple }]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.scrambleInputText, { color: Palette.primaryPurple }]}>
           {input.padEnd(wordItem.word.length, '_').split('').join('  ')}
         </Text>
       </View>
@@ -1908,12 +1922,12 @@ function GameOddOne({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   const handleTap = async (i: number) => {
     if (i === oddIdx) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       const nextScore = score + 1;
       setScore(nextScore);
       nextRound(nextScore);
     } else {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
     }
   };
 
@@ -1922,14 +1936,14 @@ function GameOddOne({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
       <GameResultCard
         theme={theme}
         gameTitle="Odd One Out"
-        category="Visual Logic & Invariance"
+        category="Visual game"
         heroStat={`${score}/${TOTAL_ROUNDS} Found`}
-        heroLabel="Target Outliers Isolated"
+        heroLabel="Odd shapes found"
         tier="Visual task complete"
         tierColor="#EC4899"
         stats={[
-          { label: 'Rounds played', value: `${TOTAL_ROUNDS}`, color: Palette.accentSuccess },
-          { label: 'Outliers Spotted', value: `${score} Target(s)`, color: '#EC4899' },
+          { label: 'Rounds played', value: `${Math.min(round, TOTAL_ROUNDS)}`, color: Palette.accentSuccess },
+          { label: 'Outliers Spotted', value: `${score}`, color: '#EC4899' },
         ]}
         insight="This short game offers a brief change of focus. It does not measure or guarantee a change in an urge."
         onPlayAgain={() => {
@@ -2017,7 +2031,7 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   }, [isRunning, timer]);
 
   const handleStart = async () => {
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     setScore(0);
     setTimer(30);
     setIsRunning(true);
@@ -2027,7 +2041,7 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   const handleHit = async () => {
     if (!isRunning) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setScore((s) => s + 1);
     let n = Math.floor(Math.random() * 9);
     while (n === targetPos) n = Math.floor(Math.random() * 9);
@@ -2036,7 +2050,7 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   if (isDone) {
     const hitsPerSec = (score / 30).toFixed(1);
-    const tier = score >= 35 ? '⚡ Grandmaster' : score >= 25 ? '🔥 Pro Reflex' : '⚡ Sharp Agility';
+    const tier = score >= 25 ? 'Great pace' : 'Round complete';
     return (
       <GameResultCard
         theme={theme}
@@ -2061,7 +2075,7 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     <View style={styles.innerGameCol}>
       <View style={styles.gameInfoRow}>
         <Text style={[styles.gameSubtitle, { color: theme.textSecondary }]}>
-          {isRunning ? `${timer}s left · Tap jumping target!` : 'Tap Start to hijack motor coordination'}
+          {isRunning ? `${timer}s left · Tap jumping target!` : 'Tap Start, then chase the target'}
         </Text>
         <View style={[styles.badgePill, { backgroundColor: Palette.primaryPurpleSoft }]}>
           <Text style={[styles.badgePillText, { color: Palette.primaryPurple }]}>
@@ -2076,6 +2090,8 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           return (
             <Pressable
               key={i}
+              accessibilityRole="button"
+              accessibilityLabel={isActive ? 'Target' : 'Empty square'}
               onPress={isActive ? handleHit : undefined}
               style={({ pressed }) => [
                 styles.gridCell3x3,
@@ -2099,7 +2115,7 @@ function GameTargetRush({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
       >
         <Play size={16} color="#FFFFFF" strokeWidth={2.4} />
         <Text style={styles.primaryActionText}>
-          {isRunning ? 'Restart 30s Agility Challenge' : 'Start 30s Target Rush'}
+          {isRunning ? 'Restart' : 'Start 30s Target Rush'}
         </Text>
       </Pressable>
     </View>
@@ -2119,7 +2135,7 @@ function GameReflex({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const timeoutRef = useRef<any>(null);
 
   const arm = async () => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setFeedback(null);
     setState('waiting');
     setTime(null);
@@ -2134,7 +2150,7 @@ function GameReflex({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const tap = async () => {
     if (state === 'waiting') {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
       setState('idle');
       setFeedback('Too early! Wait for GREEN.');
       setTimeout(() => setFeedback(null), 1400);
@@ -2142,7 +2158,7 @@ function GameReflex({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     }
     if (state === 'ready') {
       const elapsed = Date.now() - startRef.current;
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       setTime(elapsed);
       if (!bestTime || elapsed < bestTime) {
         setBestTime(elapsed);
@@ -2160,8 +2176,8 @@ function GameReflex({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Reflex Rush"
         category="Reaction time practice"
         heroStat={`${recorded} ms`}
-        heroLabel="Synaptic Latency Recorded"
-        tier="Personal best"
+        heroLabel="Reaction time"
+        tier="Round complete"
         tierColor="#10B981"
         stats={[
           { label: 'Recorded time', value: `${recorded} ms`, color: Palette.primaryPurple },
@@ -2209,9 +2225,9 @@ function GameReflex({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         {state === 'idle' && (
           <View style={styles.centerCol}>
             <Zap size={34} color={Palette.primaryPurple} strokeWidth={2.4} />
-            <Text style={[styles.reflexBigPrompt, { color: theme.textPrimary }]}>Tap to Arm Sensor</Text>
+            <Text style={[styles.reflexBigPrompt, { color: theme.textPrimary }]}>Tap to start</Text>
             <Text style={[styles.reflexSmallPrompt, { color: theme.textSecondary }]}>
-              Lock 100% focus on the center
+              Then wait for green
             </Text>
           </View>
         )}
@@ -2247,7 +2263,7 @@ function GameReflex({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           style={[styles.primaryActionBtn, { backgroundColor: Palette.primaryPurple, marginTop: 4 }]}
         >
           <Award size={16} color="#FFFFFF" strokeWidth={2.4} />
-          <Text style={styles.primaryActionText}>View Tangible Scorecard</Text>
+          <Text style={styles.primaryActionText}>View result</Text>
         </Pressable>
       )}
     </View>
@@ -2265,8 +2281,9 @@ function GameGoNoGo({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const [isDone, setIsDone] = useState(false);
   const TOTAL_TRIALS = 12;
 
-  const nextSignal = (currentTrial: number) => {
-    if (currentTrial >= TOTAL_TRIALS) {
+  const nextSignal = () => {
+    setFeedback(null);
+    if (trial >= TOTAL_TRIALS) {
       setIsDone(true);
       return;
     }
@@ -2274,32 +2291,49 @@ function GameGoNoGo({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     setIsGo(Math.random() > 0.35);
   };
 
-  const handleTap = async () => {
+  // Each signal runs out: holding through red passes it, missing a green does not.
+  // The first one waits, so there is time to read the rules.
+  useEffect(() => {
+    if (isDone || (isGo && trial === 1 && !feedback)) return;
+    const timer = setTimeout(
+      () => {
+        if (feedback) {
+          nextSignal();
+        } else if (isGo) {
+          setFeedback('Too slow. Tap when it is green.');
+        } else {
+          setScore((value) => value + 1);
+          nextSignal();
+        }
+      },
+      feedback ? 900 : isGo ? 2000 : 1500
+    );
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trial, isGo, feedback, isDone]);
+
+  const handleTap = () => {
+    if (feedback) return;
     if (isGo) {
-      await VaultService.triggerSuccessHaptic();
-      const nextScore = score + 1;
-      setScore(nextScore);
-      nextSignal(trial);
+      void VaultService.triggerSuccessHaptic();
+      setScore((value) => value + 1);
+      nextSignal();
     } else {
-      await VaultService.triggerErrorHaptic();
-      setFeedback('Inhibition penalty! Freeze on RED.');
-      setTimeout(() => {
-        setFeedback(null);
-        nextSignal(trial);
-      }, 700);
+      void VaultService.triggerErrorHaptic();
+      setFeedback('That was red. Hold still on red.');
     }
   };
 
   if (isDone) {
     const accuracy = Math.round((score / TOTAL_TRIALS) * 100);
-    const tier = score >= 11 ? '🛡️ Diamond Willpower' : score >= 8 ? '⚡ Iron Grip' : 'Developing Control';
+    const tier = score >= 11 ? 'Challenge complete' : score >= 8 ? 'Round complete' : 'Keep practicing';
     return (
       <GameResultCard
         theme={theme}
         gameTitle="Go / No-Go Inhibition"
-        category="Prefrontal Impulse Braking"
+        category="Focus game"
         heroStat={`${score}/${TOTAL_TRIALS} Pass`}
-        heroLabel="Impulses Successfully Inhibited"
+        heroLabel="Signals judged correctly"
         tier={tier}
         tierColor="#EF4444"
         stats={[
@@ -2310,6 +2344,7 @@ function GameGoNoGo({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
           setIsDone(false);
           setScore(0);
           setTrial(1);
+          setFeedback(null);
           setIsGo(true);
         }}
         onSpinAnother={onSpinAnother}
@@ -2356,7 +2391,7 @@ function GameGoNoGo({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 }
 
 // =========================================================
-// GAME 14: SPEED CATEGORY SORTER (Executive Value Sorting)
+// GAME 14: SPEED CATEGORY SORTER (Sorting game)
 // =========================================================
 function GameSpeedSort({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   const [items, setItems] = useState<SortChallengeItem[]>([]);
@@ -2382,10 +2417,10 @@ function GameSpeedSort({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     const current = items[idx % items.length];
     const correct = chosenPositive === current.isPositive;
     if (correct) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       setScore((s) => s + 1);
     } else {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
     }
 
     if (idx + 1 >= TOTAL_ITEMS) {
@@ -2406,14 +2441,14 @@ function GameSpeedSort({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
   if (isDone) {
     const accuracy = Math.round((score / TOTAL_ITEMS) * 100);
-    const tier = score >= 9 ? '💎 Diamond Mind' : '⚡ Sharp Executive';
+    const tier = score >= 8 ? 'Round complete' : 'Keep practicing';
     return (
       <GameResultCard
         theme={theme}
         gameTitle="Speed Category Sorter"
-        category="Executive Value Sorting"
+        category="Sorting game"
         heroStat={`${score}/${TOTAL_ITEMS} Sorted`}
-        heroLabel="Executive Values Disambiguated"
+        heroLabel="Items sorted correctly"
         tier={tier}
         tierColor="#10B981"
         stats={[
@@ -2519,7 +2554,7 @@ function GameColorFlow({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
   ];
 
   const handlePick = async (c: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setActiveTapCol(c);
     setTimeout(() => setActiveTapCol(null), 240);
 
@@ -2528,7 +2563,7 @@ function GameColorFlow({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
 
     const step = next.length - 1;
     if (next[step] !== seq[step]) {
-      await VaultService.triggerErrorHaptic();
+      void VaultService.triggerErrorHaptic();
       setFeedback('Flow interrupted! Resetting sequence...');
       setInput([]);
       setTimeout(() => setFeedback(null), 800);
@@ -2536,7 +2571,7 @@ function GameColorFlow({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
     }
 
     if (next.length === seq.length) {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       const nextScore = score + 1;
       setScore(nextScore);
       setInput([]);
@@ -2557,7 +2592,7 @@ function GameColorFlow({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
         gameTitle="Color Flow"
         category="Memory game"
         heroStat={`Stage ${score} Cleared`}
-        heroLabel="Working Memory Sequences"
+        heroLabel="Sequences repeated"
         tier={score >= TARGET_FLOWS ? 'Sequence complete' : 'Keep practicing'}
         tierColor="#06B6D4"
         stats={[
@@ -2590,7 +2625,11 @@ function GameColorFlow({ theme, onSpinAnother, onLogUrgePassed }: GameProps) {
       </View>
 
       {/* Sequence Dots: With Live Match Checkmarks & Active Pulse */}
-      <View style={[styles.flowSeqRow, { backgroundColor: theme.bgSurfaceSoft, borderColor: theme.borderSubtle, borderWidth: 1 }]}>
+      <View
+        accessible
+        accessibilityLabel={`Sequence: ${seq.map((c) => options.find((o) => o.color === c)?.name).join(', ')}`}
+        style={[styles.flowSeqRow, { backgroundColor: theme.bgSurfaceSoft, borderColor: theme.borderSubtle, borderWidth: 1 }]}
+      >
         {seq.map((col, i) => {
           const isMatched = i < input.length;
           const isCurrent = i === input.length;
@@ -2800,10 +2839,9 @@ export default function EmergencySosScreen() {
 
   const handleUrgeDefeated = async () => {
     try {
-      await VaultService.triggerSuccessHaptic();
+      void VaultService.triggerSuccessHaptic();
       if (!loggedUrge) {
-        const state = vaultState ?? await VaultService.loadState();
-        await VaultService.saveState({ urgesPassed: state.urgesPassed + 1 });
+        await VaultService.saveState((current) => ({ urgesPassed: current.urgesPassed + 1 }));
       }
       setLoggedUrge(true);
     } catch {
@@ -2841,13 +2879,13 @@ export default function EmergencySosScreen() {
       edges={['top']}
       style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}
     >
-      <TopNav leftType="back" title="Urge SOS Crisis" rightType="done" />
+      <TopNav leftType="back" title="Urge SOS" rightType="done" />
 
       {/* Top Mode Segment: Roulette Games vs 4-7-8 Breath */}
       <View style={[styles.topSegmentBar, { backgroundColor: theme.bgSurfaceSoft }]}>
         <Pressable
           onPress={async () => {
-            await VaultService.triggerLightHaptic();
+            void VaultService.triggerLightHaptic();
             setViewState('wheel');
           }}
           style={[
@@ -2857,13 +2895,13 @@ export default function EmergencySosScreen() {
         >
           <Dices size={14} color={viewState !== 'breath' ? '#FFFFFF' : theme.textSecondary} strokeWidth={2.4} />
           <Text style={[styles.topSegmentText, { color: viewState !== 'breath' ? '#FFFFFF' : theme.textSecondary }]}>
-            15 Emergency Games
+            15 Games
           </Text>
         </Pressable>
 
         <Pressable
           onPress={async () => {
-            await VaultService.triggerLightHaptic();
+            void VaultService.triggerLightHaptic();
             setViewState('breath');
           }}
           style={[
@@ -2879,10 +2917,21 @@ export default function EmergencySosScreen() {
       </View>
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/support')}
+          style={[styles.supportLink, { borderColor: theme.borderSubtle, backgroundColor: theme.bgSurface }]}
+        >
+          <LifeBuoy size={16} color={Palette.accentDanger} strokeWidth={2.2} />
+          <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>In crisis? Get support</Text>
+        </Pressable>
+
         {/* 1. WHEEL VIEW */}
         {viewState === 'wheel' && (
           <SpinWheelView onGameLanded={handleGameLanded} theme={theme} />
@@ -2909,7 +2958,7 @@ export default function EmergencySosScreen() {
               {/* Spin Another Game Button */}
               <Pressable
                 onPress={async () => {
-                  await VaultService.triggerMediumHaptic();
+                  void VaultService.triggerMediumHaptic();
                   setViewState('wheel');
                 }}
                 style={[styles.spinAgainBtn, { backgroundColor: Palette.primaryPurple }]}
@@ -3076,6 +3125,19 @@ export default function EmergencySosScreen() {
 // STYLES
 // ---------------------------------------------------------
 const styles = StyleSheet.create({
+  supportLink: {
+    minHeight: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  supportLinkText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   safeArea: {
     flex: 1,
   },
@@ -3434,6 +3496,7 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: 'space-between',
   },
+  pathStep: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
   pathCell: {
     width: '22.5%',
     height: 60,
@@ -3543,6 +3606,7 @@ const styles = StyleSheet.create({
   },
   lettersRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     justifyContent: 'center',
   },

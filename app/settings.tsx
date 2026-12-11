@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Platform,
   Switch,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
@@ -24,12 +25,17 @@ import {
   Sliders,
   RotateCcw,
   Award,
+  ChevronRight,
+  ExternalLink,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { DisguiseSelector } from '@/components/DisguiseSelector';
+import { isPredictablePin, LockService } from '@/services/lock';
+import { confirmAndEraseEverything } from '@/services/eraseData';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
+import { PRIVACY_URL, RULES_URL, TERMS_URL } from '@/constants/links';
 
 const PATTERN_ROWS = [
   [1, 2, 3],
@@ -96,15 +102,22 @@ export default function SettingsScreen() {
   const activeTriggers = vaultState?.triggers ?? ['Bed Curfew', 'Stress SOS'];
 
   const handleSelectLockMethod = async (method: LockMethod) => {
-    await VaultService.triggerLightHaptic();
-    const primaryConfigured = method === 'pattern'
-      ? Boolean(vaultState?.patternConfigured)
-      : method === 'pin'
-        ? Boolean(vaultState?.passcodeConfigured)
-        : Boolean(vaultState?.biometricsEnabled);
+    void VaultService.triggerLightHaptic();
+    const ready = method === 'pattern' ? LockService.hasPattern() : true;
+    if (!ready) {
+      setEditorTab('pattern');
+      setShowLockEditor(true);
+      setLockSavedBanner('Create a pattern first');
+      return;
+    }
+    if (method === 'biometric' && !(await VaultService.authenticateBiometrics('Turn on biometric unlock'))) {
+      setLockSavedBanner('Biometrics could not be verified on this device');
+      setShowLockEditor(true);
+      return;
+    }
     await VaultService.saveState({
       lockMethod: method,
-      lockConfigured: primaryConfigured && Boolean(vaultState?.passcodeConfigured),
+      ...(method === 'biometric' ? { biometricsEnabled: true } : {}),
     });
     if (method === 'pattern') {
       setEditorTab('pattern');
@@ -114,7 +127,7 @@ export default function SettingsScreen() {
   };
 
   const handleToggleInlineNode = async (node: number) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setLockSavedBanner('');
     setDraftPattern((prev) =>
       prev.includes(node) ? prev : [...prev, node]
@@ -126,13 +139,15 @@ export default function SettingsScreen() {
       setLockSavedBanner('Tap at least 4 dots to save your new pattern');
       return;
     }
-    await VaultService.triggerSuccessHaptic();
-    await VaultService.saveState({
-      lockMethod: 'pattern',
-      vaultPattern: draftPattern,
-      patternConfigured: true,
-      lockConfigured: true,
-    });
+    try {
+      await LockService.setCredentials({ pattern: draftPattern });
+      await VaultService.saveState({ lockMethod: 'pattern' });
+    } catch {
+      setLockSavedBanner('That could not be saved. Try again.');
+      return;
+    }
+    void VaultService.triggerSuccessHaptic();
+    setDraftPattern([]);
     setLockSavedBanner('Pattern saved');
   };
 
@@ -142,28 +157,36 @@ export default function SettingsScreen() {
       setLockSavedBanner('Enter a 4-digit numeric passcode');
       return;
     }
-    if (/^(\d)\1{3}$/.test(cleanPin) || /^(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210)$/.test(cleanPin)) {
+    if (isPredictablePin(cleanPin)) {
       setLockSavedBanner('Choose a less predictable 4-digit passcode');
       return;
     }
-    await VaultService.triggerSuccessHaptic();
-    await VaultService.saveState({
-      vaultPin: cleanPin,
-      passcodeConfigured: true,
-      lockConfigured: true,
-    });
+    try {
+      await LockService.setCredentials({ pin: cleanPin });
+    } catch {
+      setLockSavedBanner('That could not be saved. Try again.');
+      return;
+    }
+    void VaultService.triggerSuccessHaptic();
     setDraftPin('');
     setLockSavedBanner('Fallback passcode updated');
   };
 
+  const [erasing, setErasing] = useState(false);
+  const handleErase = async () => {
+    setErasing(true);
+    if (await confirmAndEraseEverything()) router.replace('/');
+    else setErasing(false);
+  };
+
   const handleSetMilestone = async (days: number) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     await VaultService.saveState({ milestoneDays: days });
     setPlanSavedBanner(`Target horizon updated to ${days} clean days`);
   };
 
   const handleToggleGoal = async (goal: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     const exists = activeGoals.includes(goal);
     if (exists && activeGoals.length <= 1) return;
     const next = exists
@@ -174,7 +197,7 @@ export default function SettingsScreen() {
   };
 
   const handleToggleTrigger = async (triggerId: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     const exists = activeTriggers.includes(triggerId);
     if (exists && activeTriggers.length <= 1) return;
     const next = exists
@@ -192,6 +215,7 @@ export default function SettingsScreen() {
       <TopNav leftType="back" title="Settings" rightType="done" />
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -310,7 +334,7 @@ export default function SettingsScreen() {
                   VaultService.saveState({ hapticsEnabled: enabled }).catch(() => {});
                 }}
                 trackColor={{ false: theme.borderStrong, true: Palette.primaryPurple }}
-                thumbColor={theme.bgSurface}
+                thumbColor="#FFFFFF"
                 accessibilityLabel="Touch feedback"
                 accessibilityHint="Vibrates for taps and results when enabled"
               />
@@ -457,7 +481,8 @@ export default function SettingsScreen() {
             <Pressable
               onPress={() => {
                 VaultService.triggerMediumHaptic();
-                router.push('/vault-lock' as any);
+                LockService.lock();
+                router.replace('/');
               }}
               style={[
                 styles.lockNowBtn,
@@ -863,7 +888,7 @@ export default function SettingsScreen() {
 
             <Pressable
               onPress={async () => {
-                await VaultService.triggerLightHaptic();
+                void VaultService.triggerLightHaptic();
                 await VaultService.saveState({
                   inAppDisguiseHeader: !vaultState?.inAppDisguiseHeader,
                 });
@@ -1146,6 +1171,41 @@ export default function SettingsScreen() {
             )}
           </View>
         </View>
+
+        {/* 5. Help, policies and data */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Help & privacy</Text>
+          <View style={[styles.groupCard, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
+            {([
+              { title: 'Get support', onPress: () => router.push('/support') },
+              { title: 'Blocked people', onPress: () => router.push('/blocked') },
+              { title: 'Privacy policy', url: PRIVACY_URL },
+              { title: 'Community rules', url: RULES_URL },
+              { title: 'Terms', url: TERMS_URL },
+            ] as { title: string; url?: string; onPress?: () => void }[]).map((item, index) => {
+              const Icon = item.url ? ExternalLink : ChevronRight;
+              return (
+                <Pressable
+                  key={item.title}
+                  accessibilityRole={item.url ? 'link' : 'button'}
+                  onPress={item.onPress ?? (() => void Linking.openURL(item.url!).catch(() => {}))}
+                  style={[styles.listRow, index > 0 && { borderTopWidth: 1, borderTopColor: theme.borderSubtle }]}
+                >
+                  <Text style={[styles.rowTitle, { flex: 1, color: theme.textPrimary }]}>{item.title}</Text>
+                  <Icon size={17} color={theme.textMuted} strokeWidth={2} />
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={erasing}
+            onPress={handleErase}
+            style={[styles.eraseBtn, { borderColor: Palette.accentDangerBorder, backgroundColor: Palette.accentDangerSoft }]}
+          >
+            <Text style={styles.eraseText}>{erasing ? 'Erasing…' : 'Erase all my data'}</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -1227,6 +1287,18 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  eraseBtn: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eraseText: {
+    color: Palette.accentDanger,
+    fontSize: 15,
+    fontWeight: '700',
   },
   rowTitle: {
     fontSize: 15,

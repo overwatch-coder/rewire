@@ -1,12 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { ArrowLeft, Headphones, LogOut, Mic, MicOff, Send, Users, X } from 'lucide-react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from 'lucide-react-native';
 import type { Message } from '@cloudflare/realtimekit';
 import { useRealtimeKitClient } from '@cloudflare/realtimekit-react-native';
 import { Palette, useResolveTheme } from '@/constants/Theme';
-import { CommunityApi } from '@/services/communityApi';
+import { CommunityMenu, MenuTarget } from '@/components/CommunityMenu';
+import { CommunityApi, CommunityError } from '@/services/communityApi';
+import { LockService } from '@/services/lock';
+import { moderate } from '@/cloudflare-worker/src/moderation';
+
+/** `id` is the one our server knows them by. */
+type Guest = { id: string; name: string };
+
+const LOST_ROOM = 'You’re no longer in this space. It may have closed, or you may have been removed.';
 
 export function CommunityRoomNative({ roomId }: { roomId: string }) {
   const { theme } = useResolveTheme();
@@ -22,7 +30,12 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
-  const [participants, setParticipants] = useState<{ id: string; name?: string }[]>([]);
+  const [guests, setGuests] = useState<Guest[]>([]);
+  const [isHost, setIsHost] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
+  // Blocked or reported people: their messages are hidden and their voice is off.
+  const [hidden, setHidden] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [leaveConfirmationOpen, setLeaveConfirmationOpen] = useState(false);
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
@@ -31,13 +44,30 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     (a.timeMs ?? a.time.getTime()) - (b.timeMs ?? b.time.getTime())
   ).slice(-100);
 
+  // Putting the phone down mid-conversation should not end it. If that happens,
+  // the app locks as soon as this screen is left.
+  const inRoom = joining || joined;
+  useFocusEffect(useCallback(() => (inRoom ? LockService.holdOpen() : undefined), [inRoom]));
+
+  const reset = useCallback((message = '') => {
+    setJoined(false);
+    setMicEnabled(false);
+    setGuests([]);
+    setMessages([]);
+    setDraft('');
+    setMenuTarget(null);
+    setLeaveConfirmationOpen(false);
+    setError(message);
+  }, []);
+
   useEffect(() => {
     let current = true;
     CommunityApi.getSpace(roomId)
-      .then((space) => {
+      .then((result) => {
         if (!current) return;
-        setTitle(space.title);
-        setDescription(space.description);
+        setTitle(result.space.title);
+        setDescription(result.space.description);
+        setHidden(result.hidden);
       })
       .catch((requestError) => {
         if (current) setError(requestError instanceof Error ? requestError.message : 'This space could not be loaded.');
@@ -49,6 +79,12 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
   useEffect(() => () => {
     if (meeting) void meeting.leave();
   }, [meeting]);
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!joined || !meeting) return;
@@ -78,27 +114,63 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
 
   useEffect(() => {
     if (!joined || !meeting) return;
-    const updateParticipants = () => {
-      setParticipants(meeting.participants.joined.toArray().map((participant) => ({ id: participant.id, name: participant.name })));
+    const { self, participants } = meeting;
+    const update = () => setGuests(participants.joined.toArray().map(({ userId, name }) => ({ id: userId, name: name || 'Community guest' })));
+    // A block made in an earlier session also covers whoever just arrived.
+    const onJoined = () => {
+      update();
+      CommunityApi.getSpace(roomId)
+        .then((result) => setHidden((current) => [...new Set([...current, ...result.hidden])]))
+        .catch(() => {});
     };
-    updateParticipants();
-    meeting.participants.joined.on('participantsUpdate', updateParticipants);
+    const onAudio = ({ audioEnabled }: { audioEnabled: boolean }) => setMicEnabled(audioEnabled);
+    const onLeft = ({ state }: { state: string }) => {
+      if (state === 'kicked' || state === 'ended') reset(LOST_ROOM);
+      else if (state === 'failed') reset('The connection was lost. Join again to continue.');
+    };
+    onJoined();
+    participants.joined.on('participantJoined', onJoined);
+    participants.joined.on('participantLeft', update);
+    participants.joined.on('participantsUpdate', update);
+    self.on('audioUpdate', onAudio);
+    self.on('roomLeft', onLeft);
     return () => {
-      meeting.participants.joined.off('participantsUpdate', updateParticipants);
+      participants.joined.off('participantJoined', onJoined);
+      participants.joined.off('participantLeft', update);
+      participants.joined.off('participantsUpdate', update);
+      self.off('audioUpdate', onAudio);
+      self.off('roomLeft', onLeft);
     };
-  }, [joined, meeting]);
+  }, [joined, meeting, reset, roomId]);
+
+  useEffect(() => {
+    if (!joined || !meeting) return;
+    const { joined: others } = meeting.participants;
+    const silence = () => others.toArray().forEach((participant) => {
+      if (participant.audioTrack && hidden.includes(participant.userId)) participant.audioTrack.enabled = false;
+    });
+    silence();
+    others.on('audioUpdate', silence);
+    return () => { others.off('audioUpdate', silence); };
+  }, [hidden, joined, meeting]);
 
   const joinRoom = async () => {
     if (joining || !roomId) return;
     setJoining(true);
     setError('');
     try {
-      const token = await CommunityApi.joinSpace(roomId);
+      const { token, host } = await CommunityApi.joinSpace(roomId);
+      setIsHost(host);
       const client = await initMeeting({ authToken: token, defaults: { audio: false, video: false } });
       if (!client) throw new Error('The live room could not be started on this device.');
+      // The app may have locked while connecting. Never leave someone in a room they can't see.
+      if (!mounted.current) return;
       await client.join();
+      if (!mounted.current) {
+        void client.leave();
+        return;
+      }
       setMicEnabled(client.self.audioEnabled);
-      setParticipants(client.participants.joined.toArray().map((participant) => ({ id: participant.id, name: participant.name })));
       setJoined(true);
     } catch (joinError) {
       setError(joinError instanceof Error ? joinError.message : 'Could not join this space. Try again.');
@@ -117,12 +189,29 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
         // The UI still returns to the join screen; a subsequent join can retry the session.
       }
     }
-    setJoined(false);
-    setMicEnabled(false);
-    setParticipants([]);
-    setMessages([]);
-    setDraft('');
-    setError('');
+    reset();
+  };
+
+  const closeRoom = async () => {
+    setClosing(true);
+    try {
+      await CommunityApi.deleteMine({ type: 'space', id: roomId });
+      await leaveRoom();
+      if (router.canGoBack()) router.back();
+    } catch (closeError) {
+      Alert.alert('Could not close the space', closeError instanceof CommunityError ? closeError.message : 'Please try again.');
+    } finally {
+      setClosing(false);
+    }
+  };
+
+  const openMenu = (id: string, handle: string, details?: string) =>
+    setMenuTarget({ type: 'participant', id, handle, mine: false, details });
+
+  const onMenuDone = (target: MenuTarget, action: 'reported' | 'blocked' | 'deleted') => {
+    // A host keeps seeing people they reported, so they can still remove them.
+    if (action === 'blocked' || !isHost) setHidden((current) => [...current, target.id]);
+    if (action === 'blocked' && isHost) CommunityApi.moderateParticipant(roomId, target.id, 'kick').catch(() => {});
   };
 
   const toggleMicrophone = async () => {
@@ -134,7 +223,20 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
         setMicEnabled(false);
       } else {
         await meeting.self.enableAudio();
-        setMicEnabled(true);
+        // Turning down the permission does not throw, so check what we really got.
+        const { audio } = meeting.self.mediaPermissions;
+        const allowed = audio !== 'DENIED' && audio !== 'SYSTEM_DENIED' && (Platform.OS !== 'android'
+          || await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO));
+        if (allowed && meeting.self.audioEnabled) {
+          setMicEnabled(true);
+          return;
+        }
+        await meeting.self.disableAudio().catch(() => {});
+        setMicEnabled(false);
+        Alert.alert('Your microphone is off', 'You can still listen and chat. To speak, allow the microphone for this app in your phone’s settings.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Open settings', onPress: () => { void Linking.openSettings(); } },
+        ]);
       }
     } catch (audioError) {
       setError(audioError instanceof Error ? audioError.message : 'Microphone access could not be changed. Check app permissions.');
@@ -144,6 +246,14 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
   const sendMessage = useCallback(async () => {
     const message = draft.trim();
     if (!message || !meeting || sending) return;
+    const verdict = moderate(message);
+    if (!verdict.ok) {
+      Alert.alert(verdict.reason === 'crisis' ? 'You’re not alone' : 'Not sent', verdict.message, verdict.reason === 'crisis' ? [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Get support', onPress: () => router.push('/support') },
+      ] : undefined);
+      return;
+    }
     setSending(true);
     setError('');
     try {
@@ -156,7 +266,12 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     }
   }, [draft, meeting, sending]);
 
-  const visibleMessages = messages.filter((message) => message.type === 'text');
+  const isMine = (message: Message) => Boolean(meeting?.self.userId && message.userId === meeting.self.userId);
+  // Chat does not pass through our server, so the same filter also runs on arrival.
+  const visibleMessages = messages
+    .filter((message) => message.type === 'text')
+    .filter((message) => isMine(message) || (!hidden.includes(message.userId) && moderate(message.message).ok));
+  const visibleGuests = guests.filter(({ id }) => !hidden.includes(id));
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
@@ -174,16 +289,16 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
       </View>
 
       {joined ? (
-        <KeyboardAvoidingView style={styles.roomBody} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={8}>
+        <KeyboardAvoidingView style={styles.roomBody} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={[styles.liveBar, { backgroundColor: theme.bgSurface }]}>
             <View style={styles.liveInfo}>
               <View style={styles.liveDot} />
               <View style={styles.liveCopy}>
                 <Text style={[styles.liveTitle, { color: theme.textPrimary }]}>You’re in this space</Text>
-                <Text style={[styles.liveSubtitle, { color: theme.textMuted }]}>{micEnabled ? 'Your microphone is on' : 'Audio is off until you turn it on'}</Text>
+                <Text style={[styles.liveSubtitle, { color: theme.textMuted }]}>{micEnabled ? 'Your microphone is on' : 'Your microphone is off'}</Text>
               </View>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={micEnabled ? 'Turn microphone off' : 'Turn microphone on'} onPress={toggleMicrophone} style={[styles.micButton, micEnabled ? styles.micActive : styles.micMuted]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={micEnabled ? 'Turn microphone off' : 'Turn microphone on'} onPress={toggleMicrophone} style={[styles.micButton, { backgroundColor: micEnabled ? Palette.primaryPurple : theme.bgSurfaceRaised }]}>
               {micEnabled ? <Mic size={20} color="#FFFFFF" /> : <MicOff size={20} color={theme.textPrimary} />}
             </Pressable>
           </View>
@@ -192,27 +307,34 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
             <View style={styles.participantHeading}>
               <Users size={16} color={Palette.primaryPurple} />
               <Text style={[styles.participantTitle, { color: theme.textPrimary }]}>
-                {participants.length <= 1 ? 'You’re here' : `${participants.length} people here`}
+                {visibleGuests.length ? `${visibleGuests.length + 1} people here` : 'You’re here'}
               </Text>
             </View>
-            {participants.length <= 1 ? (
-              <Text style={[styles.participantNames, { color: theme.textMuted }]}>Waiting for others to join this space.</Text>
-            ) : (
+            {visibleGuests.length ? (
               <View style={styles.participantList}>
-                {participants.slice(0, 8).map((participant) => (
-                  <View key={participant.id} style={[styles.participantChip, { backgroundColor: theme.bgCanvas }]}>
+                {visibleGuests.map((guest) => (
+                  <Pressable
+                    key={guest.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Options for ${guest.name}`}
+                    hitSlop={6}
+                    onPress={() => openMenu(guest.id, guest.name)}
+                    style={[styles.participantChip, { backgroundColor: theme.bgCanvas }]}
+                  >
                     <View style={styles.participantDot} />
-                    <Text style={[styles.participantName, { color: theme.textSecondary }]}>{participant.name || 'Community guest'}</Text>
-                  </View>
+                    <Text style={[styles.participantName, { color: theme.textSecondary }]}>{guest.name}</Text>
+                    <MoreHorizontal size={14} color={theme.textMuted} />
+                  </Pressable>
                 ))}
-                {participants.length > 8 && <Text style={[styles.participantNames, { color: theme.textMuted }]}>+{participants.length - 8} more</Text>}
               </View>
+            ) : (
+              <Text style={[styles.participantNames, { color: theme.textMuted }]}>Waiting for others to join this space.</Text>
             )}
           </View>
 
           <View style={styles.chatHeading}>
             <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Room chat</Text>
-            <Text style={[styles.expiry, { color: theme.textMuted }]}>Clears after 7 days</Text>
+            <Text style={[styles.expiry, { color: theme.textMuted }]}>Closes within 24 hours</Text>
           </View>
           <ScrollView
             ref={scrollRef}
@@ -226,7 +348,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
                 <Text style={[styles.emptyBody, { color: theme.textMuted }]}>Start the conversation, or stay quiet and listen.</Text>
               </View>
             ) : visibleMessages.map((message) => {
-              const ownMessage = Boolean(meeting?.self.userId && message.userId === meeting.self.userId);
+              const ownMessage = isMine(message);
               return (
                 <View key={message.id} style={[styles.messageRow, ownMessage ? styles.ownMessageRow : styles.otherMessageRow]}>
                   <View style={[
@@ -234,7 +356,19 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
                     ownMessage ? styles.ownMessageCard : styles.otherMessageCard,
                     { backgroundColor: ownMessage ? Palette.primaryPurple : theme.bgSurface },
                   ]}>
-                    {!ownMessage && <Text style={[styles.messageAuthor, { color: Palette.primaryPurple }]}>{message.displayName || 'Community guest'}</Text>}
+                    {!ownMessage && (
+                      <View style={styles.messageHeader}>
+                        <Text style={[styles.messageAuthor, { color: Palette.primaryPurple }]}>{message.displayName || 'Community guest'}</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Options for message by ${message.displayName || 'Community guest'}`}
+                          hitSlop={14}
+                          onPress={() => openMenu(message.userId, message.displayName || 'this person', message.message)}
+                        >
+                          <MoreHorizontal size={15} color={theme.textMuted} />
+                        </Pressable>
+                      </View>
+                    )}
                     <Text style={[styles.messageText, { color: ownMessage ? '#FFFFFF' : theme.textPrimary }]}>{message.message}</Text>
                     <Text style={[styles.messageTime, { color: ownMessage ? '#FFFFFFB8' : theme.textMuted }]}>
                       {new Date(message.timeMs ?? message.time.getTime()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
@@ -274,7 +408,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
           <Pressable accessibilityRole="button" disabled={loadingRoom || joining || Boolean(error && !roomId)} onPress={joinRoom} style={[styles.joinButton, { opacity: loadingRoom || joining ? 0.65 : 1 }]}>
             {joining ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.joinButtonText}>Join this space</Text>}
           </Pressable>
-          <Text style={[styles.privacyNote, { color: theme.textMuted }]}>Room messages are removed after 7 days.</Text>
+          <Text style={[styles.privacyNote, { color: theme.textMuted }]}>This space closes within 24 hours, and messages are deleted within 7 days.</Text>
         </View>
       )}
 
@@ -287,16 +421,30 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
                 <X size={19} color={theme.textMuted} />
               </Pressable>
             </View>
-            <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>You’ll leave the audio room and return to its join screen. Your chat messages stay available for up to 7 days.</Text>
+            <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>You’ll leave the audio room and return to its join screen. You can come back until the space closes.</Text>
             <Pressable accessibilityRole="button" onPress={() => void leaveRoom()} style={styles.confirmLeaveButton}>
               <Text style={styles.confirmLeaveLabel}>Leave room</Text>
             </Pressable>
+            {isHost && (
+              <Pressable accessibilityRole="button" disabled={closing} onPress={() => void closeRoom()} style={styles.confirmCancelButton}>
+                <Text style={[styles.confirmCancelLabel, styles.danger]}>{closing ? 'Closing…' : 'Close space for everyone'}</Text>
+              </Pressable>
+            )}
             <Pressable accessibilityRole="button" onPress={() => setLeaveConfirmationOpen(false)} style={styles.confirmCancelButton}>
               <Text style={[styles.confirmCancelLabel, { color: theme.textSecondary }]}>Stay in room</Text>
             </Pressable>
           </View>
         </View>
       </Modal>
+      <CommunityMenu
+        target={menuTarget}
+        onClose={() => setMenuTarget(null)}
+        onDone={onMenuDone}
+        extra={isHost && menuTarget ? [
+          { label: 'Mute', task: () => CommunityApi.moderateParticipant(roomId, menuTarget.id, 'mute') },
+          { label: 'Remove from space', task: () => CommunityApi.moderateParticipant(roomId, menuTarget.id, 'kick') },
+        ] : undefined}
+      />
     </SafeAreaView>
   );
 }
@@ -317,8 +465,6 @@ const styles = StyleSheet.create({
   liveTitle: { fontSize: 14, fontWeight: '700' },
   liveSubtitle: { fontSize: 12 },
   micButton: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
-  micActive: { backgroundColor: Palette.primaryPurple },
-  micMuted: { backgroundColor: '#FFFFFF12' },
   participantPanel: { marginTop: 10, borderRadius: 14, padding: 12, gap: 8 },
   participantHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   participantTitle: { fontSize: 13, fontWeight: '700' },
@@ -340,6 +486,7 @@ const styles = StyleSheet.create({
   messageCard: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 15, gap: 4, maxWidth: '84%', minWidth: 70 },
   ownMessageCard: { borderBottomRightRadius: 5 },
   otherMessageCard: { borderBottomLeftRadius: 5 },
+  messageHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
   messageAuthor: { fontSize: 11, fontWeight: '700' },
   messageText: { fontSize: 14, lineHeight: 20 },
   messageTime: { fontSize: 10, alignSelf: 'flex-end' },
@@ -367,5 +514,6 @@ const styles = StyleSheet.create({
   confirmLeaveButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: Palette.primaryPurple },
   confirmLeaveLabel: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   confirmCancelButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center' },
+  danger: { color: Palette.accentDanger },
   confirmCancelLabel: { fontSize: 14, fontWeight: '600' },
 });

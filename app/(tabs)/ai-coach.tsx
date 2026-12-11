@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  Alert,
   View,
   Text,
   TextInput,
@@ -10,13 +11,15 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowUp, ShieldCheck, Trash2 } from 'lucide-react-native';
+import { ArrowUp, LifeBuoy, ShieldCheck, Trash2 } from 'lucide-react-native';
 import Animated, {
   FadeInUp,
   LinearTransition,
 } from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
+import { mentionsCrisis } from '@/services/crisis';
 import { VaultService, JournalMessage, VaultState } from '@/services/vault';
 
 const PROMPTS = [
@@ -39,6 +42,7 @@ const PROMPTS = [
 ];
 
 export default function ReflectGuideScreen() {
+  const router = useRouter();
   const { theme } = useResolveTheme();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -53,6 +57,8 @@ export default function ReflectGuideScreen() {
   }, []);
 
   const messages: JournalMessage[] = vaultState?.journalMessages ?? [];
+  const lastEntry = messages.findLast((message) => message.role === 'user');
+  const showSupport = Boolean(lastEntry && mentionsCrisis(lastEntry.text));
 
   const formatNow = () => {
     const d = new Date();
@@ -64,7 +70,6 @@ export default function ReflectGuideScreen() {
   };
 
   const sendExchange = async (userText: string) => {
-    const current = await VaultService.loadState();
     const nowLabel = formatNow();
     const userMsg: JournalMessage = {
       id: `u-${Date.now()}`,
@@ -72,8 +77,9 @@ export default function ReflectGuideScreen() {
       text: userText,
       timestamp: nowLabel,
     };
-    const withUser = [...current.journalMessages, userMsg];
-    await VaultService.saveState({ journalMessages: withUser });
+    await VaultService.saveState((current) => ({
+      journalMessages: [...current.journalMessages, userMsg],
+    }));
 
     setTimeout(async () => {
       const latest = await VaultService.loadState();
@@ -87,9 +93,9 @@ export default function ReflectGuideScreen() {
         text: replyText,
         timestamp: formatNow(),
       };
-      await VaultService.saveState({
-        journalMessages: [...latest.journalMessages, replyMsg],
-      });
+      await VaultService.saveState((current) => ({
+        journalMessages: [...current.journalMessages, replyMsg],
+      }));
       setTimeout(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
       }, 60);
@@ -99,19 +105,31 @@ export default function ReflectGuideScreen() {
   const handleSend = async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setInput('');
-    await sendExchange(trimmed);
+    try {
+      await sendExchange(trimmed);
+    } catch {
+      setInput(trimmed);
+      Alert.alert('Not saved', 'Your reflection could not be saved on this device. Please try again.');
+    }
+  };
+
+  const confirmClear = () => {
+    Alert.alert('Delete all reflections?', 'This permanently removes every reflection on this device.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void handleClearVaultNotes() },
+    ]);
   };
 
   const handleClearVaultNotes = async () => {
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     await VaultService.saveState({
       journalMessages: [
         {
           id: `m-${Date.now()}`,
           role: 'guide',
-          text: 'On-device reflection history cleared from local keychain. Write freely whenever an urge or thought arises.',
+          text: 'On-device reflection history cleared from this device. Write freely whenever an urge or thought arises.',
           timestamp: formatNow(),
         },
       ],
@@ -158,7 +176,7 @@ export default function ReflectGuideScreen() {
           </View>
 
           <Pressable
-            onPress={handleClearVaultNotes}
+            onPress={confirmClear}
             hitSlop={8}
             accessibilityLabel="Clear local reflection history"
           >
@@ -230,6 +248,16 @@ export default function ReflectGuideScreen() {
             },
           ]}
         >
+          {showSupport && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/support')}
+              style={styles.supportBtn}
+            >
+              <LifeBuoy size={17} color="#FFFFFF" strokeWidth={2.2} />
+              <Text style={styles.supportText}>Get support</Text>
+            </Pressable>
+          )}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -240,7 +268,7 @@ export default function ReflectGuideScreen() {
                 key={p.label}
                 onPress={() => {
                   VaultService.triggerLightHaptic();
-                  sendExchange(p.user);
+                  sendExchange(p.user).catch(() => {});
                 }}
                 style={[
                   styles.promptChip,
@@ -295,6 +323,20 @@ export default function ReflectGuideScreen() {
 }
 
 const styles = StyleSheet.create({
+  supportBtn: {
+    minHeight: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Palette.accentDanger,
+  },
+  supportText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
   safeArea: {
     flex: 1,
   },

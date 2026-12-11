@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -11,14 +14,16 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Heart, Headphones, MessageCircle, Plus, Search, Send, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Heart, Headphones, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldCheck, Users, Zap } from 'lucide-react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { BottomDock } from '@/components/BottomDock';
 import { VaultService, VaultState } from '@/services/vault';
-import { CommunityApi, CommunityComment, CommunitySpace, StoryInteractions } from '@/services/communityApi';
+import { CommunityApi, CommunityComment, CommunityError, CommunitySpace, PeerStory, StoryInteractions } from '@/services/communityApi';
+import { CommunityMenu, MenuTarget } from '@/components/CommunityMenu';
+import { RULES_URL } from '@/constants/links';
 
 type StoryFilter = 'all' | 'week1' | 'milestones';
 const FILTERS: { key: StoryFilter; label: string }[] = [
@@ -27,16 +32,32 @@ const FILTERS: { key: StoryFilter; label: string }[] = [
   { key: 'milestones', label: 'Milestones' },
 ];
 
+function timeAgo(createdAt: number | undefined): string {
+  const minutes = Math.floor((Date.now() - (createdAt ?? Date.now())) / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h ago`;
+  return `${Math.floor(minutes / (60 * 24))}d ago`;
+}
+
+const commentLabel = (count: number) => `${count} ${count === 1 ? 'Comment' : 'Comments'}`;
+
+const errorText = (error: unknown, fallback: string) => (error instanceof CommunityError ? error.message : fallback);
+
 export default function CommunityScreen() {
   const router = useRouter();
   const { theme } = useResolveTheme();
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
+  const [allStories, setAllStories] = useState<PeerStory[]>([]);
   const [spaces, setSpaces] = useState<CommunitySpace[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<StoryFilter>('all');
   const [checkInText, setCheckInText] = useState('');
   const [postError, setPostError] = useState('');
   const [spaceError, setSpaceError] = useState('');
   const [spacesLoading, setSpacesLoading] = useState(true);
+  const [visits, setVisits] = useState(0);
+  const [spacesAvailable, setSpacesAvailable] = useState(false);
+  const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -55,7 +76,9 @@ export default function CommunityScreen() {
     setSpacesLoading(true);
     setSpaceError('');
     try {
-      setSpaces(await CommunityApi.getSpaces(search));
+      const result = await CommunityApi.getSpaces(search);
+      setSpaces(result.spaces);
+      setSpacesAvailable(result.available);
     } catch {
       setSpaceError('Spaces are not available right now. Please try again later.');
     } finally {
@@ -66,19 +89,25 @@ export default function CommunityScreen() {
   const loadStories = useCallback(async () => {
     try {
       await CommunityApi.getStories(selectedFilter);
+      setPostError('');
     } catch {
-      // getStories falls back to the on-device list when the Worker is offline.
+      setPostError('Community posts could not be loaded. Pull down to try again.');
     }
   }, [selectedFilter]);
 
   useEffect(() => VaultService.subscribe(setVaultState), []);
+  useEffect(() => CommunityApi.subscribeStories(setAllStories), []);
   useEffect(() => {
     const timer = setTimeout(() => void loadSpaces(), search ? 250 : 0);
     return () => clearTimeout(timer);
-  }, [loadSpaces, search]);
-  useEffect(() => { void loadStories(); }, [loadStories]);
+  }, [loadSpaces, search, visits]);
+  // Also on return: someone may have been unblocked, or a space closed.
+  useFocusEffect(useCallback(() => {
+    setVisits((count) => count + 1);
+    void loadStories();
+  }, [loadStories]));
 
-  const stories = (vaultState?.communityStories ?? []).filter((story) =>
+  const stories = allStories.filter((story) =>
     selectedFilter === 'all' || story.filterCategory === selectedFilter
   );
   const refresh = async () => {
@@ -98,12 +127,24 @@ export default function CommunityScreen() {
       setSpaceDescription('');
       router.push({ pathname: '/community/[roomId]', params: { roomId: space.id } } as any);
     } catch (error) {
-      setSpaceError(error instanceof Error && error.message.includes('3 and 48')
-        ? error.message
-        : 'Could not create the space right now. Please try again later.');
+      setSpaceError(errorText(error, 'Could not create the space right now. Please try again later.'));
     } finally {
       setCreating(false);
     }
+  };
+
+  /** Explains why something was not posted, and points to help if it sounded like a crisis. */
+  const refused = (error: unknown, fallback: string) => {
+    if (error instanceof CommunityError && error.code === 'crisis') {
+      Alert.alert('You’re not alone', error.message, [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Get support', onPress: () => router.push('/support') },
+      ]);
+      return;
+    }
+    const message = errorText(error, fallback);
+    setPostError(message);
+    Alert.alert('Not posted', message);
   };
 
   const postCheckIn = async () => {
@@ -113,15 +154,15 @@ export default function CommunityScreen() {
     setPosting(true);
     setPostError('');
     try {
-      await VaultService.triggerMediumHaptic();
+      void VaultService.triggerMediumHaptic();
       const daysClean = vaultState
-        ? Math.max(1, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
-        : 7;
-      await CommunityApi.postCheckIn(body, daysClean, `Day ${daysClean}`);
+        ? Math.max(0, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
+        : 0;
+      await CommunityApi.postCheckIn(body, daysClean);
       setCheckInText('');
       await loadStories();
-    } catch {
-      setPostError('Your check-in could not be shared. Please reconnect and try again.');
+    } catch (error) {
+      refused(error, 'Your check-in could not be shared. Please try again.');
     } finally {
       setPosting(false);
     }
@@ -130,31 +171,18 @@ export default function CommunityScreen() {
   const reactToStory = async (id: string, type: 'strength' | 'relate') => {
     const story = stories.find((item) => item.id === id);
     if ((type === 'strength' && story?.strengthSent) || (type === 'relate' && story?.related)) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     try {
-      if (type === 'strength') await CommunityApi.sendStrength(id);
-      else await CommunityApi.sendRelate(id);
-    } catch {
-      setPostError('Reactions are unavailable right now.');
+      await CommunityApi.react(id, type);
+    } catch (error) {
+      setPostError(errorText(error, 'Reactions are unavailable right now.'));
     }
   };
 
-  const applyStoryInteractions = async (storyId: string, state: StoryInteractions) => {
+  const applyStoryInteractions = (storyId: string, state: StoryInteractions) => {
     setCommentsByStory((current) => ({ ...current, [storyId]: state.comments }));
-    const currentState = await VaultService.loadState();
-    VaultService.notify({
-      ...currentState,
-      communityStories: currentState.communityStories.map((story) => story.id === storyId
-        ? {
-            ...story,
-            strengthCount: state.strengthCount,
-            strengthSent: state.strengthSent,
-            relateCount: state.relateCount,
-            related: state.related,
-            commentsCount: state.commentsCount,
-          }
-        : story),
-    });
+    const { comments: _comments, ...counts } = state;
+    CommunityApi.patchStory(storyId, counts);
   };
 
   const toggleComments = async (storyId: string) => {
@@ -166,7 +194,7 @@ export default function CommunityScreen() {
     if (commentsByStory[storyId]) return;
     setLoadingCommentsFor(storyId);
     try {
-      await applyStoryInteractions(storyId, await CommunityApi.getStoryInteractions(storyId));
+      applyStoryInteractions(storyId, await CommunityApi.getStoryInteractions(storyId));
     } catch {
       setPostError('Comments are unavailable right now. Please try again.');
     } finally {
@@ -183,18 +211,28 @@ export default function CommunityScreen() {
       const comment = await CommunityApi.postComment(storyId, body);
       setCommentsByStory((current) => ({ ...current, [storyId]: [...(current[storyId] ?? []), comment] }));
       setCommentDrafts((current) => ({ ...current, [storyId]: '' }));
-      const currentState = await VaultService.loadState();
-      VaultService.notify({
-        ...currentState,
-        communityStories: currentState.communityStories.map((story) => story.id === storyId
-          ? { ...story, commentsCount: (story.commentsCount ?? 0) + 1 }
-          : story),
-      });
+      CommunityApi.patchStory(storyId, (story) => ({ commentsCount: (story.commentsCount ?? 0) + 1 }));
     } catch (error) {
-      setPostError(error instanceof Error ? error.message : 'Your comment could not be posted. Please try again.');
+      refused(error, 'Your comment could not be posted. Please try again.');
     } finally {
       setPostingCommentFor(null);
     }
+  };
+
+  const onMenuDone = (target: MenuTarget, action: 'reported' | 'blocked' | 'deleted') => {
+    if (target.type === 'comment' && action !== 'blocked') {
+      setCommentsByStory((current) => ({
+        ...current,
+        [target.postId]: (current[target.postId] ?? []).filter((comment) => comment.id !== target.id),
+      }));
+      CommunityApi.patchStory(target.postId, (story) => ({ commentsCount: Math.max(0, (story.commentsCount ?? 1) - 1) }));
+      return;
+    }
+    // A block can affect any post, comment or space, so reload them all.
+    setOpenCommentStoryIds([]);
+    setCommentsByStory({});
+    void loadStories();
+    void loadSpaces();
   };
 
   const reactToComment = async (storyId: string, comment: CommunityComment) => {
@@ -219,14 +257,17 @@ export default function CommunityScreen() {
     <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
       <TopNav title="Community inspiration" leftType="brand" rightType="lock" />
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Palette.primaryPurple} />}
       >
         <View style={styles.intro}>
-          <Text style={[styles.introText, { color: theme.textSecondary }]}>Find a quiet space or share a small win.</Text>
+          <Text style={[styles.introText, { color: theme.textSecondary }]}>Share a small win, or find someone who gets it.</Text>
         </View>
 
+        {spacesAvailable && (<>
         <View style={styles.sectionHeading}>
           <View>
             <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Spaces</Text>
@@ -251,7 +292,7 @@ export default function CommunityScreen() {
           />
         </View>
 
-        {spacesLoading ? (
+        {spacesLoading && !spaces.length ? (
           <View style={styles.loadingRow}><ActivityIndicator color={Palette.primaryPurple} /></View>
         ) : spaces.length ? (
           <View style={styles.spaceList}>
@@ -260,6 +301,11 @@ export default function CommunityScreen() {
                 <View style={styles.spaceTopline}>
                   <Text style={[styles.spaceTitle, { color: theme.textPrimary }]}>{space.title}</Text>
                   <Headphones size={17} color={Palette.primaryPurple} />
+                  <MoreButton
+                    label={`More options for ${space.title}`}
+                    color={theme.textMuted}
+                    onPress={() => setMenuTarget({ type: 'space', id: space.id, handle: 'the host', mine: space.mine === true })}
+                  />
                 </View>
                 <Text style={[styles.spaceDescription, { color: theme.textSecondary }]}>{space.description}</Text>
                 <Pressable onPress={() => router.push({ pathname: '/community/[roomId]', params: { roomId: space.id } } as any)} style={styles.joinButton}>
@@ -280,6 +326,7 @@ export default function CommunityScreen() {
         )}
 
         <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
+        </>)}
         <View style={styles.sectionHeading}>
           <View>
             <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Community check-ins</Text>
@@ -305,7 +352,12 @@ export default function CommunityScreen() {
               {posting ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Send size={16} color="#FFFFFF" />}
             </Pressable>
           </View>
-          <Text style={[styles.composerHint, { color: theme.textMuted }]}>Avoid names and identifying details.</Text>
+          <Text style={[styles.composerHint, { color: theme.textMuted }]}>
+            Avoid names and identifying details.{' '}
+            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(RULES_URL).catch(() => {})}>
+              Community rules
+            </Text>
+          </Text>
           {!!postError && <Text accessibilityRole="alert" style={styles.errorText}>{postError}</Text>}
         </View>
 
@@ -327,9 +379,16 @@ export default function CommunityScreen() {
             <View style={styles.storyHeader}>
               <View>
                 <Text style={[styles.authorName, { color: theme.textPrimary }]}>{story.handle}</Text>
-                <Text style={[styles.authorMeta, { color: theme.textMuted }]}>{story.meta}</Text>
+                <Text style={[styles.authorMeta, { color: theme.textMuted }]}>{timeAgo(story.createdAt)}</Text>
               </View>
-              <Text style={[styles.streakText, { color: theme.textSecondary }]}>{story.streakBadge}</Text>
+              <View style={styles.storyHeaderRight}>
+                <Text style={[styles.streakText, { color: theme.textSecondary }]}>{story.streakBadge}</Text>
+                <MoreButton
+                  label={`More options for post by ${story.handle}`}
+                  color={theme.textMuted}
+                  onPress={() => setMenuTarget({ type: 'post', id: story.id, handle: story.handle, mine: story.mine === true })}
+                />
+              </View>
             </View>
             <Text style={[styles.storyBody, { color: theme.textSecondary }]}>{story.body}</Text>
             <View style={styles.reactions}>
@@ -355,7 +414,7 @@ export default function CommunityScreen() {
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: openCommentStoryIds.includes(story.id) }} onPress={() => void toggleComments(story.id)} style={styles.reactionButton}>
                 <MessageCircle size={15} color={Palette.primaryPurple} />
-                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{story.commentsCount ?? commentsByStory[story.id]?.length ?? 0} Comments</Text>
+                <Text style={[styles.reactionText, { color: theme.textSecondary }]}>{commentLabel(story.commentsCount ?? commentsByStory[story.id]?.length ?? 0)}</Text>
               </Pressable>
             </View>
             {openCommentStoryIds.includes(story.id) && (
@@ -382,6 +441,11 @@ export default function CommunityScreen() {
                         <Heart size={14} color={comment.reacted ? Palette.primaryPurple : theme.textMuted} fill={comment.reacted ? Palette.primaryPurple : 'transparent'} />
                         <Text style={[styles.commentReactionCount, { color: comment.reacted ? Palette.primaryPurple : theme.textMuted }]}>{comment.reactionCount}</Text>
                       </Pressable>
+                      <MoreButton
+                        label={`More options for comment by ${comment.handle}`}
+                        color={theme.textMuted}
+                        onPress={() => setMenuTarget({ type: 'comment', id: comment.id, postId: story.id, handle: comment.handle, mine: comment.mine === true })}
+                      />
                     </View>
                   ))
                 ) : (
@@ -411,7 +475,7 @@ export default function CommunityScreen() {
               </View>
             )}
           </Animated.View>
-        )) : (
+        )) : postError ? null : (
           <View style={[styles.emptyStories, { backgroundColor: theme.bgSurface }]}>
             <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No community check-ins yet</Text>
             <Text style={[styles.emptyText, { color: theme.textSecondary }]}>Posts are removed after 7 days. You can share the first one above.</Text>
@@ -419,9 +483,10 @@ export default function CommunityScreen() {
         )}
       </ScrollView>
       <BottomDock activeTab="community" />
+      <CommunityMenu target={menuTarget} onClose={() => setMenuTarget(null)} onDone={onMenuDone} />
 
       <Modal visible={createOpen} transparent animationType="slide" onRequestClose={() => setCreateOpen(false)}>
-        <View style={[styles.modalBackdrop, { backgroundColor: Palette.overlayScrim }]}>
+        <KeyboardAvoidingView behavior="padding" style={[styles.modalBackdrop, { backgroundColor: Palette.overlayScrim }]}>
           <View style={[styles.modalSheet, { backgroundColor: theme.bgCanvas }]}>
             <View style={[styles.modalHandle, { backgroundColor: theme.textMuted }]} />
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Create a space</Text>
@@ -435,13 +500,24 @@ export default function CommunityScreen() {
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => setCreateOpen(false)} style={styles.cancelButton}><Text style={{ color: theme.textSecondary }}>Cancel</Text></Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
 }
 
+function MoreButton({ label, color, onPress }: { label: string; color: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress} style={styles.more}>
+      <MoreHorizontal size={18} color={color} strokeWidth={2.2} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  more: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  storyHeaderRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  link: { color: Palette.primaryPurple, fontWeight: '600' },
   safeArea: { flex: 1 },
   scrollContent: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 116, gap: 16 },
   intro: { gap: 4, marginBottom: 2 },

@@ -175,7 +175,7 @@ export function BottomDock({ activeTab }: BottomDockProps) {
         <View style={styles.sosWrapper}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Emergency SOS"
+            accessibilityLabel="Urge SOS"
             accessibilityState={{ selected: currentTab === 'emergency-sos' }}
             hitSlop={10}
             onPressIn={() => {

@@ -237,7 +237,7 @@ export default function OnboardingWalkthroughScreen() {
   };
 
   const scrollToSlide = async (targetIdx: number) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setIndex(targetIdx);
     scrollRef.current?.scrollTo({ x: targetIdx * width, animated: true });
   };
@@ -246,8 +246,9 @@ export default function OnboardingWalkthroughScreen() {
     if (index < SLIDES.length - 1) {
       await scrollToSlide(index + 1);
     } else {
-      await VaultService.triggerMediumHaptic();
-      router.push('/onboarding' as any);
+      void VaultService.triggerMediumHaptic();
+      const { ageCheck } = await VaultService.loadState();
+      router.push(ageCheck === 'adult' ? '/onboarding' : '/age-check');
     }
   };
 
@@ -366,19 +367,6 @@ export default function OnboardingWalkthroughScreen() {
             </Text>
           </Pressable>
         </Animated.View>
-
-        <Pressable
-          onPress={async () => {
-            await VaultService.triggerLightHaptic();
-            router.push('/vault-lock' as any);
-          }}
-          style={styles.unlockLinkRow}
-        >
-          <Lock size={13} color={theme.textMuted} strokeWidth={2} />
-          <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>
-            Already set up? Unlock Vault
-          </Text>
-        </Pressable>
       </View>
     </SafeAreaView>
   );

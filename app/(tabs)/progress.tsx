@@ -86,34 +86,32 @@ export default function LogCalendarScreen() {
 
   // Store check-ins against the full local date so monthly dates do not collide.
   const handleSelectTodayMood = async (mood: string) => {
-    await VaultService.triggerLightHaptic();
-    await VaultService.saveState({
+    void VaultService.triggerLightHaptic();
+    await VaultService.saveState((current) => ({
       selectedMood: mood,
-      moodByDay: { ...moodByDay, [todayDateKey]: mood },
-    });
+      moodByDay: { ...current.moodByDay, [todayDateKey]: mood },
+    }));
   };
 
   // Safe inspection click: ONLY selects the day to view, NEVER removes progress or mutates slipDays!
   const handleInspectDay = async (day: number) => {
     if (day > currentDay) return;
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     setSelectedDay(day);
   };
 
   // Explicit action to restore a day to clean if it was marked as a slip
   const handleMarkDayClean = async () => {
-    await VaultService.triggerSuccessHaptic();
-    const nextSlips = slipDays.filter((entry) => entry !== selectedDateKey);
-    const nextLogs = slipLogs.filter((entry) => entry.dateKey !== selectedDateKey);
-    await VaultService.saveState({
-      slipDays: nextSlips,
-      slipLogs: nextLogs,
-    });
+    void VaultService.triggerSuccessHaptic();
+    await VaultService.saveState((current) => ({
+      slipDays: current.slipDays.filter((entry) => entry !== selectedDateKey),
+      slipLogs: current.slipLogs.filter((entry) => entry.dateKey !== selectedDateKey),
+    }));
   };
 
   // Explicit Save Slip Note from the Composer
   const handleSaveSlipLog = async () => {
-    await VaultService.triggerMediumHaptic();
+    void VaultService.triggerMediumHaptic();
     const targetDay = selectedDay <= currentDay ? selectedDay : currentDay;
     const targetDate = new Date(today.getFullYear(), today.getMonth(), targetDay);
     const targetDateKey = makeDateKey(targetDate);
@@ -130,15 +128,13 @@ export default function LogCalendarScreen() {
       note: noteText,
     };
 
-    const nextSlipDays = slipDays.includes(targetDateKey)
-      ? slipDays
-      : [...slipDays, targetDateKey];
-
-    await VaultService.saveState({
-      slipDays: nextSlipDays,
-      slipLogs: [newEntry, ...slipLogs],
-      graceShields: Math.max(0, graceShields - 1),
-    });
+    await VaultService.saveState((current) => ({
+      slipDays: current.slipDays.includes(targetDateKey)
+        ? current.slipDays
+        : [...current.slipDays, targetDateKey],
+      slipLogs: [newEntry, ...current.slipLogs],
+      graceShields: Math.max(0, current.graceShields - 1),
+    }));
 
     setSlipNote('');
     setComposerOpen(false);
@@ -159,6 +155,8 @@ export default function LogCalendarScreen() {
       />
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >

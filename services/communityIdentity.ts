@@ -24,6 +24,11 @@ export function getCommunityInstallationId(): Promise<string> {
   return identityPromise;
 }
 
+/** Forgets the cached identity after its stored copy has been erased. */
+export function resetCommunityIdentity(): void {
+  identityPromise = null;
+}
+
 export async function getCommunityIdentityHeaders(): Promise<Record<string, string>> {
   return { 'X-Rewire-Installation': await getCommunityInstallationId() };
 }

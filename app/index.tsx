@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
   useSharedValue,
@@ -12,11 +12,17 @@ import Animated, {
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { RewireMark } from '@/components/RewireMark';
-import { VaultService } from '@/services/vault';
+import { useAppStatus } from '@/services/appStatus';
+
+// The splash plays once per launch. Locking again later returns here silently.
+let splashPlayed = false;
 
 export default function SplashScreenPage() {
   const router = useRouter();
   const { theme } = useResolveTheme();
+  const { status } = useAppStatus();
+  const [showSplash] = useState(!splashPlayed);
+  const [ready, setReady] = useState(splashPlayed);
 
   const markScale = useSharedValue(0.82);
   const markOpacity = useSharedValue(0);
@@ -48,28 +54,21 @@ export default function SplashScreenPage() {
       easing: Easing.inOut(Easing.cubic),
     });
 
-    const timer = setTimeout(async () => {
-      try {
-        const state = await VaultService.loadState();
-        if (
-          state.userState === 'returning' &&
-          (!state.lockConfigured || !state.passcodeConfigured)
-        ) {
-          router.replace('/vault-lock?mode=setup' as any);
-        } else if (state.userState === 'returning' && state.lockConfigured) {
-          router.replace('/vault-lock' as any);
-        } else if (state.userState === 'returning') {
-          router.replace('/(tabs)/dashboard' as any);
-        } else {
-          router.replace('/welcome' as any);
-        }
-      } catch {
-        router.replace('/welcome' as any);
-      }
+    const timer = setTimeout(() => {
+      splashPlayed = true;
+      setReady(true);
     }, 1600);
 
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (status === 'new') router.replace('/welcome');
+    else if (status === 'age-check') router.replace('/age-check');
+    else if (status === 'needs-setup' || status === 'locked') router.replace('/vault-lock');
+    else if (status === 'unlocked') router.replace('/(tabs)/dashboard');
+  }, [ready, router, status]);
 
   const markStyle = useAnimatedStyle(() => ({
     opacity: markOpacity.value,
@@ -85,12 +84,13 @@ export default function SplashScreenPage() {
     width: `${progress.value}%`,
   }));
 
+  if (!showSplash) {
+    return <View style={[styles.container, { backgroundColor: theme.bgCanvas }]} />;
+  }
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bgCanvas }]}>
-      <Pressable
-        style={styles.center}
-        onPress={() => router.replace('/welcome' as any)}
-      >
+      <View style={styles.center}>
         <View style={styles.brandWrap}>
           <Animated.View style={markStyle}>
             <RewireMark size={68} />
@@ -105,7 +105,7 @@ export default function SplashScreenPage() {
             </Text>
           </Animated.View>
         </View>
-      </Pressable>
+      </View>
 
       <View style={styles.footer}>
         <View

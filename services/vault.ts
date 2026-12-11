@@ -1,6 +1,9 @@
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
+import { LockService } from './lock';
+import { mentionsCrisis } from './crisis';
+import { rollOverHabits, toDateKey } from './habits';
 
 export interface HabitItem {
   id: string;
@@ -17,22 +20,6 @@ export interface JournalMessage {
   role: 'guide' | 'user';
   text: string;
   timestamp: string;
-}
-
-export interface PeerStory {
-  id: string;
-  createdAt?: number;
-  filterCategory: 'week1' | 'milestones';
-  initials: string;
-  handle: string;
-  meta: string;
-  streakBadge: string;
-  body: string;
-  strengthCount: number;
-  strengthSent: boolean;
-  relateCount: number;
-  related: boolean;
-  commentsCount?: number;
 }
 
 export interface SlipLogEntry {
@@ -67,6 +54,8 @@ export type DisguiseIconKey =
 
 export interface VaultState {
   userState: 'new' | 'returning';
+  /** Result of the one-time age check. The birth date itself is never stored. */
+  ageCheck: 'unknown' | 'adult' | 'minor';
   companion: 'Alex' | 'Maya' | 'Sam' | 'Kai';
   decoyIcon: 'Calculator' | 'Notes' | 'Rewire' | 'Custom';
   customDisguiseName: string;
@@ -75,13 +64,7 @@ export interface VaultState {
   hapticsEnabled: boolean;
   biometricsEnabled: boolean;
   lockMethod: LockMethod;
-  vaultPin: string;
-  vaultPattern: number[];
-  patternConfigured: boolean;
-  passcodeConfigured: boolean;
   lockConfigured: boolean;
-  pinFailedAttempts: number;
-  pinLockedUntil: number;
   streakStartTimestamp: number;
   goals: string[];
   triggers: string[];
@@ -95,8 +78,9 @@ export interface VaultState {
   slipLogs: SlipLogEntry[];
   gameContentHistory: GameContentHistory;
   habits: HabitItem[];
+  /** Local date the habits' doneToday flags belong to. */
+  habitsDate: string;
   journalMessages: JournalMessage[];
-  communityStories: PeerStory[];
 }
 
 const DEFAULT_HABITS: HabitItem[] = [
@@ -147,10 +131,9 @@ const DEFAULT_JOURNAL: JournalMessage[] = [
   },
 ];
 
-const DEFAULT_SLIP_LOGS: SlipLogEntry[] = [];
-
 const DEFAULT_STATE: VaultState = {
   userState: 'new',
+  ageCheck: 'unknown',
   companion: 'Alex',
   decoyIcon: 'Rewire',
   customDisguiseName: 'Weather',
@@ -159,13 +142,7 @@ const DEFAULT_STATE: VaultState = {
   hapticsEnabled: false,
   biometricsEnabled: true,
   lockMethod: 'biometric',
-  vaultPin: '',
-  vaultPattern: [],
-  patternConfigured: false,
-  passcodeConfigured: false,
   lockConfigured: false,
-  pinFailedAttempts: 0,
-  pinLockedUntil: 0,
   streakStartTimestamp: Date.now(),
   goals: ['Mental Clarity', 'Self-Respect'],
   triggers: ['Bed Curfew', 'Stress SOS'],
@@ -179,8 +156,8 @@ const DEFAULT_STATE: VaultState = {
   slipLogs: [],
   gameContentHistory: { recentWords: [], recentSortItems: [] },
   habits: DEFAULT_HABITS,
+  habitsDate: '',
   journalMessages: DEFAULT_JOURNAL,
-  communityStories: [],
 };
 
 const STORAGE_KEY = 'rewire_ondevice_vault_v4';
@@ -188,8 +165,17 @@ const LEGACY_STORAGE_KEY = 'rewire_ondevice_vault_v3';
 const JOURNAL_INDEX_KEY = 'rewire_journal_index_v1';
 const JOURNAL_INDEX_PAGE_PREFIX = 'rewire_journal_index_page_';
 const JOURNAL_MESSAGE_PREFIX = 'rewire_journal_message_';
+// Written by Theme.ts and communityIdentity.ts.
+const EXTRA_STORAGE_KEYS = [
+  'rewire_theme_cartwise_v1',
+  'rewire_community_installation_id_v1',
+];
 const JOURNAL_CHUNK_CHARACTERS = 350;
 const JOURNAL_INDEX_PAGE_SIZE = 40;
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
 
 function splitJournalText(text: string): string[] {
   const characters = Array.from(text);
@@ -201,10 +187,23 @@ function splitJournalText(text: string): string[] {
 }
 
 type Listener = (state: VaultState) => void;
+export type VaultPatch = Partial<VaultState> | ((current: VaultState) => Partial<VaultState>);
+
 const listeners = new Set<Listener>();
 let memoryCache: VaultState | null = null;
-let sessionUnlocked = false;
-let lockModalListener: ((visible: boolean) => void) | null = null;
+let loading: Promise<VaultState> | null = null;
+let saveQueue: Promise<unknown> = Promise.resolve();
+
+function serialize<T>(task: () => Promise<T>): Promise<T> {
+  const result = saveQueue.then(task, task);
+  saveQueue = result.catch(() => {});
+  return result;
+}
+
+function publish(state: VaultState) {
+  memoryCache = state;
+  listeners.forEach((listener) => listener(state));
+}
 
 export const VaultService = {
   subscribe(listener: Listener): () => void {
@@ -212,138 +211,126 @@ export const VaultService = {
     if (memoryCache) {
       listener(memoryCache);
     } else {
-      this.loadState().then((s) => listener(s));
+      // A failed read is reported by useAppStatus, which blocks every screen.
+      this.loadState().then((state) => {
+        if (listeners.has(listener)) listener(state);
+      }).catch(() => {});
     }
     return () => {
       listeners.delete(listener);
     };
   },
 
-  onLockModalChange(cb: (visible: boolean) => void): () => void {
-    lockModalListener = cb;
-    return () => {
-      if (lockModalListener === cb) lockModalListener = null;
-    };
+  /**
+   * Loads the vault once. Rejects when storage cannot be read: falling back to
+   * defaults would let the next save overwrite the person's real data.
+   */
+  loadState(): Promise<VaultState> {
+    if (memoryCache) return Promise.resolve(memoryCache);
+    loading ??= this.readState().then((state) => {
+      // Keep whatever a save published while this read was finishing.
+      memoryCache ??= state;
+      return memoryCache;
+    }).finally(() => {
+      loading = null;
+    });
+    return loading;
   },
 
-  openBiometricLockModal() {
-    this.triggerMediumHaptic();
-    if (lockModalListener) {
-      lockModalListener(true);
-    }
-  },
-
-  closeBiometricLockModal() {
-    if (lockModalListener) {
-      lockModalListener(false);
-    }
-  },
-
-  notify(state: VaultState) {
-    memoryCache = state;
-    listeners.forEach((l) => l(state));
-  },
-
-  setSessionUnlocked(unlocked: boolean) {
-    sessionUnlocked = unlocked;
-  },
-
-  hasSessionAccess(): boolean {
-    return sessionUnlocked;
-  },
-
-  async loadState(): Promise<VaultState> {
-    if (memoryCache) return memoryCache;
-    try {
-      const data = (await SecureStore.getItemAsync(STORAGE_KEY)) ??
-        (await SecureStore.getItemAsync(LEGACY_STORAGE_KEY));
-      if (data) {
-        const parsed = JSON.parse(data);
-        let journalMessages: JournalMessage[] = parsed.journalMessages ?? DEFAULT_JOURNAL;
-        if (!parsed.journalMessages) {
-          const indexData = await SecureStore.getItemAsync(JOURNAL_INDEX_KEY);
-          if (indexData) {
-            const parsedIndex = JSON.parse(indexData);
-            let ids: string[] = [];
-            if (Array.isArray(parsedIndex)) {
-              ids = parsedIndex.map(String);
-            } else if (Number.isInteger(parsedIndex?.pageCount)) {
-              const pageCount = Math.max(0, Math.min(1000, parsedIndex.pageCount));
-              const pages = await Promise.all(Array.from({ length: pageCount }, (_, page) =>
-                SecureStore.getItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${page}`)
-              ));
-              ids = pages.flatMap((page) => {
-                if (!page) return [];
-                const parsedPage = JSON.parse(page);
-                return Array.isArray(parsedPage) ? parsedPage.map(String) : [];
-              });
-            }
-            if (ids.length) {
-              const storedMessages = await Promise.all(ids.map(async (entry): Promise<JournalMessage | null> => {
-                const encodedEntry = String(entry);
-                const chunkMatch = /^(.*)\|(\d+)$/.exec(encodedEntry);
-                const safeId = String(chunkMatch ? chunkMatch[1] : encodedEntry)
-                  .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-                if (!safeId) return null;
-                const chunkCount = Math.max(1, Math.min(1000, Number(chunkMatch?.[2]) || 1));
-                const chunks: string[] = [];
-                let firstChunk: JournalMessage | null = null;
-                for (let index = 0; index < chunkCount; index += 1) {
-                  const chunkKey = `${JOURNAL_MESSAGE_PREFIX}${safeId}_${index}`;
-                  const value = await SecureStore.getItemAsync(chunkKey) ??
-                    (index === 0 ? await SecureStore.getItemAsync(`${JOURNAL_MESSAGE_PREFIX}${safeId}`) : null);
-                  if (!value) return null;
-                  const parsedMessage = JSON.parse(value) as JournalMessage;
-                  firstChunk ??= parsedMessage;
-                  chunks.push(parsedMessage.text);
-                }
-                return firstChunk ? { ...firstChunk, text: chunks.join('') } : null;
-              }));
-              journalMessages = storedMessages.filter((message): message is JournalMessage => Boolean(message));
-            }
+  async readState(): Promise<VaultState> {
+    await LockService.load();
+    const data = (await SecureStore.getItemAsync(STORAGE_KEY)) ??
+      (await SecureStore.getItemAsync(LEGACY_STORAGE_KEY));
+    if (data) {
+      const parsed = JSON.parse(data);
+      let journalMessages: JournalMessage[] = parsed.journalMessages ?? DEFAULT_JOURNAL;
+      if (!parsed.journalMessages) {
+        const indexData = await SecureStore.getItemAsync(JOURNAL_INDEX_KEY);
+        if (indexData) {
+          const parsedIndex = JSON.parse(indexData);
+          let ids: string[] = [];
+          if (Array.isArray(parsedIndex)) {
+            ids = parsedIndex.map(String);
+          } else if (Number.isInteger(parsedIndex?.pageCount)) {
+            const pageCount = Math.max(0, Math.min(1000, parsedIndex.pageCount));
+            const pages = await Promise.all(Array.from({ length: pageCount }, (_, page) =>
+              SecureStore.getItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${page}`)
+            ));
+            ids = pages.flatMap((page) => {
+              if (!page) return [];
+              const parsedPage = JSON.parse(page);
+              return Array.isArray(parsedPage) ? parsedPage.map(String) : [];
+            });
+          }
+          if (ids.length) {
+            const storedMessages = await Promise.all(ids.map(async (entry): Promise<JournalMessage | null> => {
+              const encodedEntry = String(entry);
+              const chunkMatch = /^(.*)\|(\d+)$/.exec(encodedEntry);
+              const safeId = String(chunkMatch ? chunkMatch[1] : encodedEntry)
+                .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+              if (!safeId) return null;
+              const chunkCount = Math.max(1, Math.min(1000, Number(chunkMatch?.[2]) || 1));
+              const chunks: string[] = [];
+              let firstChunk: JournalMessage | null = null;
+              for (let index = 0; index < chunkCount; index += 1) {
+                const chunkKey = `${JOURNAL_MESSAGE_PREFIX}${safeId}_${index}`;
+                const value = await SecureStore.getItemAsync(chunkKey) ??
+                  (index === 0 ? await SecureStore.getItemAsync(`${JOURNAL_MESSAGE_PREFIX}${safeId}`) : null);
+                if (!value) return null;
+                const parsedMessage = JSON.parse(value) as JournalMessage;
+                firstChunk ??= parsedMessage;
+                chunks.push(parsedMessage.text);
+              }
+              return firstChunk ? { ...firstChunk, text: chunks.join('') } : null;
+            }));
+            journalMessages = storedMessages.filter((message): message is JournalMessage => Boolean(message));
           }
         }
-        const merged: VaultState = {
-          ...DEFAULT_STATE,
-          ...parsed,
-          habits: parsed.habits ?? DEFAULT_HABITS,
-          journalMessages,
-          communityStories: [],
-          slipDays: parsed.slipDays ?? [],
-          slipLogs: parsed.slipLogs ?? DEFAULT_SLIP_LOGS,
-          gameContentHistory: {
-            recentWords: Array.isArray(parsed.gameContentHistory?.recentWords)
-              ? parsed.gameContentHistory.recentWords.filter((value: unknown): value is string => typeof value === 'string').slice(-20)
-              : [],
-            recentSortItems: Array.isArray(parsed.gameContentHistory?.recentSortItems)
-              ? parsed.gameContentHistory.recentSortItems.filter((value: unknown): value is string => typeof value === 'string').slice(-10)
-              : [],
-          },
-          moodByDay: parsed.moodByDay ?? {},
-          lockMethod: parsed.lockMethod ?? 'biometric',
-          vaultPin: parsed.vaultPin === '1234' ? '' : parsed.vaultPin ?? '',
-          vaultPattern: parsed.vaultPattern ?? [],
-          patternConfigured: parsed.patternConfigured ?? false,
-          passcodeConfigured:
-            parsed.vaultPin === '1234' ? false : parsed.passcodeConfigured ?? false,
-          pinFailedAttempts: parsed.pinFailedAttempts ?? 0,
-          pinLockedUntil: parsed.pinLockedUntil ?? 0,
-          customDisguiseName: parsed.customDisguiseName ?? 'Weather',
-          customDisguiseIcon: parsed.customDisguiseIcon ?? 'CloudSun',
-          hapticsEnabled: parsed.hapticsEnabled === true,
-        };
-        memoryCache = merged;
-        return merged;
       }
-    } catch (e) {
-      console.warn('Error reading secure vault:', e);
+      const { vaultPin, vaultPattern, pinFailedAttempts: _attempts, pinLockedUntil: _until,
+        patternConfigured: _pattern, passcodeConfigured: _passcode, ...saved } = parsed;
+      const hadLegacyPin = typeof vaultPin === 'string' && vaultPin !== '' && vaultPin !== '1234';
+      if (hadLegacyPin && !LockService.hasPin()) {
+        await LockService.importLegacy(vaultPin, Array.isArray(vaultPattern) ? vaultPattern : []);
+      }
+      const merged: VaultState = {
+        ...DEFAULT_STATE,
+        ...saved,
+        lockConfigured: vaultPin === undefined ? saved.lockConfigured === true : hadLegacyPin,
+        habits: saved.habits ?? DEFAULT_HABITS,
+        journalMessages,
+        slipDays: saved.slipDays ?? [],
+        slipLogs: saved.slipLogs ?? [],
+        moodByDay: saved.moodByDay ?? {},
+        hapticsEnabled: saved.hapticsEnabled === true,
+        gameContentHistory: {
+          recentWords: stringList(saved.gameContentHistory?.recentWords).slice(-20),
+          recentSortItems: stringList(saved.gameContentHistory?.recentSortItems).slice(-10),
+        },
+      };
+      return { ...merged, ...rollOverHabits(merged, toDateKey(new Date())) };
     }
-    memoryCache = { ...DEFAULT_STATE };
-    return memoryCache;
+    return { ...DEFAULT_STATE, habitsDate: toDateKey(new Date()), streakStartTimestamp: Date.now() };
   },
 
-  async saveState(patch: Partial<VaultState>): Promise<VaultState> {
+  /** Clears yesterday's check marks when the local date changes. */
+  async refreshForToday(): Promise<void> {
+    const today = toDateKey(new Date());
+    const state = await this.loadState();
+    if (state.habitsDate !== today) await this.saveState((current) => rollOverHabits(current, today));
+  },
+
+  /**
+   * Saves run one at a time. Pass a function when the new value depends on the
+   * current one, so a save that finishes in between is not overwritten.
+   */
+  saveState(change: VaultPatch): Promise<VaultState> {
+    return serialize(() => this.writeState(change));
+  },
+
+  async writeState(change: VaultPatch): Promise<VaultState> {
     const current = await this.loadState();
+    const patch = typeof change === 'function' ? change(current) : change;
     const updated: VaultState = { ...current, ...patch };
     try {
       const oldIndexData = await SecureStore.getItemAsync(JOURNAL_INDEX_KEY);
@@ -368,6 +355,9 @@ export const VaultService = {
           const message = messages[messageIndex];
           const chunks = splitJournalText(message.text);
           indexEntries.push(`${ids[messageIndex]}|${chunks.length}`);
+          const alreadyStored = oldEntries[messageIndex] === indexEntries[messageIndex] &&
+            current.journalMessages[messageIndex] === message;
+          if (alreadyStored) continue;
           await Promise.all(chunks.map((text, chunkIndex) =>
             SecureStore.setItemAsync(
               `${JOURNAL_MESSAGE_PREFIX}${ids[messageIndex]}_${chunkIndex}`,
@@ -418,10 +408,9 @@ export const VaultService = {
       }
       const persistedState: Partial<VaultState> = { ...updated };
       delete persistedState.journalMessages;
-      delete persistedState.communityStories;
       await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(persistedState));
       await SecureStore.deleteItemAsync(LEGACY_STORAGE_KEY).catch(() => {});
-      this.notify(updated);
+      publish(updated);
       return updated;
     } catch (e) {
       console.warn('Unable to save private data on this device:', e);
@@ -429,19 +418,77 @@ export const VaultService = {
     }
   },
 
-  async recordPinFailure(): Promise<{ lockedUntil: number; failedAttempts: number }> {
-    const current = await this.loadState();
-    const failedAttempts = current.pinFailedAttempts + 1;
-    const lockedUntil = failedAttempts >= 5 ? Date.now() + 60_000 : 0;
-    await this.saveState({
-      pinFailedAttempts: lockedUntil ? 0 : failedAttempts,
-      pinLockedUntil: lockedUntil,
+  /** Permanently removes everything this app stored on the device. */
+  async eraseAll(): Promise<void> {
+    await serialize(async () => {
+      const indexed = await this.journalKeys();
+      const keys = [...indexed, JOURNAL_INDEX_KEY, STORAGE_KEY, LEGACY_STORAGE_KEY, ...EXTRA_STORAGE_KEYS];
+      for (const key of keys) await SecureStore.deleteItemAsync(key);
+      await LockService.erase();
+      publish({
+        ...DEFAULT_STATE,
+        habitsDate: toDateKey(new Date()),
+        streakStartTimestamp: Date.now(),
+      });
     });
-    return { lockedUntil, failedAttempts };
   },
 
-  async resetPinFailures(): Promise<void> {
-    await this.saveState({ pinFailedAttempts: 0, pinLockedUntil: 0 });
+  /** Journal keys to erase. If storage cannot be read, sweeps the likely range instead. */
+  async journalKeys(): Promise<string[]> {
+    try {
+      return await this.findJournalKeys();
+    } catch {
+      const keys = Array.from({ length: 50 }, (_, page) => `${JOURNAL_INDEX_PAGE_PREFIX}${page}`);
+      for (let entry = 0; entry < 500; entry += 1) {
+        for (let chunk = 0; chunk < 10; chunk += 1) keys.push(`${JOURNAL_MESSAGE_PREFIX}entry_${entry}_${chunk}`);
+      }
+      return keys;
+    }
+  },
+
+  async findJournalKeys(): Promise<string[]> {
+    const read = (key: string) => SecureStore.getItemAsync(key);
+    const keys = new Set<string>();
+    const entryIds = new Set<string>();
+
+    // Older vaults kept the entry ids in the index itself; newer ones use pages.
+    const collectIds = (json: string | null) => {
+      try {
+        const entries: unknown = JSON.parse(json || '[]');
+        for (const entry of Array.isArray(entries) ? entries : []) {
+          entryIds.add(String(entry).split('|')[0].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80));
+        }
+      } catch {
+        // A corrupt page has no readable ids; the positional sweep covers it.
+      }
+    };
+    collectIds(await read(JOURNAL_INDEX_KEY));
+    for (let page = 0; page < 1000; page += 1) {
+      const key = `${JOURNAL_INDEX_PAGE_PREFIX}${page}`;
+      const json = await read(key);
+      if (json === null) break;
+      keys.add(key);
+      collectIds(json);
+    }
+
+    const collectChunks = async (id: string): Promise<boolean> => {
+      let chunk = 0;
+      for (; chunk < 1000; chunk += 1) {
+        const key = `${JOURNAL_MESSAGE_PREFIX}${id}_${chunk}`;
+        if (await read(key) === null) break;
+        keys.add(key);
+      }
+      return chunk > 0;
+    };
+    for (const id of entryIds) {
+      keys.add(`${JOURNAL_MESSAGE_PREFIX}${id}`);
+      await collectChunks(id);
+    }
+    // Entry ids are positional, so also look past what the index mentions.
+    for (let entry = 0, misses = 0; misses < 20 && entry < 2000; entry += 1) {
+      misses = await collectChunks(`entry_${entry}`) ? 0 : misses + 1;
+    }
+    return [...keys];
   },
 
   async getBiometricSupport(): Promise<{
@@ -487,19 +534,20 @@ export const VaultService = {
 
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage,
-        fallbackLabel: 'Use Device Passcode',
-        disableDeviceFallback: false,
+        // Someone who knows the phone's passcode must not get in with it.
+        disableDeviceFallback: true,
+        cancelLabel: 'Cancel',
       });
 
       if (result.success) {
-        await this.triggerSuccessHaptic();
+        void this.triggerSuccessHaptic();
         return true;
       } else {
-        await this.triggerErrorHaptic();
+        void this.triggerErrorHaptic();
         return false;
       }
     } catch {
-      await this.triggerErrorHaptic();
+      void this.triggerErrorHaptic();
       return false;
     }
   },
@@ -509,6 +557,9 @@ export const VaultService = {
     const goalFocus = state.goals[0] || 'Mental Clarity';
     const daysClean = Math.max(0, Math.floor((Date.now() - state.streakStartTimestamp) / 86400000));
 
+    if (mentionsCrisis(userText)) {
+      return 'I’m really glad you wrote that down. This app can’t give you the support you deserve right now, but a person can. Please tap “Get support” below to reach a free, confidential helpline, or call your local emergency number if you are in danger.';
+    }
     if (
       lower.includes('bed') ||
       lower.includes('night') ||

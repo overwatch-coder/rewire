@@ -270,7 +270,7 @@ export default function PersonalSetupScreen() {
   };
 
   const toggleGoal = async (id: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (selectedGoals.includes(id)) {
       if (selectedGoals.length > 1) {
         setSelectedGoals(selectedGoals.filter((item) => item !== id));
@@ -281,7 +281,7 @@ export default function PersonalSetupScreen() {
   };
 
   const toggleTrigger = async (id: string) => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (selectedTriggers.includes(id)) {
       if (selectedTriggers.length > 1) {
         setSelectedTriggers(selectedTriggers.filter((item) => item !== id));
@@ -292,7 +292,7 @@ export default function PersonalSetupScreen() {
   };
 
   const handleBack = async () => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (step > 1) {
       const prevStep = (step - 1) as 1 | 2 | 3;
       setStep(prevStep);
@@ -301,12 +301,13 @@ export default function PersonalSetupScreen() {
         animated: true,
       });
     } else {
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace('/welcome');
     }
   };
 
   const handleContinue = async () => {
-    await VaultService.triggerLightHaptic();
+    void VaultService.triggerLightHaptic();
     if (step < 3) {
       const nextStep = (step + 1) as 1 | 2 | 3;
       setStep(nextStep);
@@ -315,7 +316,7 @@ export default function PersonalSetupScreen() {
         animated: true,
       });
     } else {
-      await VaultService.triggerMediumHaptic();
+      void VaultService.triggerMediumHaptic();
 
       const generatedHabits: HabitItem[] = [
         {
@@ -323,16 +324,16 @@ export default function PersonalSetupScreen() {
           category: 'daily',
           title: 'Bedroom phone curfew',
           desc: `Leave phone charging outside bedroom at ${formatCurfewTime(curfewTime)}`,
-          progressDays: 7,
+          progressDays: 0,
           targetDays: selectedMilestone,
-          doneToday: curfewEnabled,
+          doneToday: false,
         },
         {
           id: 'walk',
           category: 'daily',
           title: 'Evening physical reset',
           desc: '10-minute walk, stretch, or 20 pushups before sleep',
-          progressDays: 5,
+          progressDays: 0,
           targetDays: selectedMilestone,
           doneToday: false,
         },
@@ -341,18 +342,18 @@ export default function PersonalSetupScreen() {
           category: 'daily',
           title: 'Morning screen delay',
           desc: 'Wait 20 minutes after waking before checking phone',
-          progressDays: 6,
+          progressDays: 0,
           targetDays: selectedMilestone,
-          doneToday: true,
+          doneToday: false,
         },
         {
           id: 'social',
           category: 'detox',
           title: 'Short-form feed boundary',
           desc: 'Close algorithmic video feeds after 8:00 PM',
-          progressDays: 7,
+          progressDays: 0,
           targetDays: Math.max(14, selectedMilestone),
-          doneToday: true,
+          doneToday: false,
         },
       ];
 
@@ -361,11 +362,12 @@ export default function PersonalSetupScreen() {
         goals: selectedGoals,
         triggers: selectedTriggers,
         milestoneDays: selectedMilestone,
-        habits: generatedHabits,
+        habits: curfewEnabled ? generatedHabits : generatedHabits.filter((habit) => habit.id !== 'curfew'),
+        streakStartTimestamp: Date.now(),
       });
 
-      // Compulsory Vault Lock Setup before entering the Dashboard!
-      router.replace('/vault-lock?mode=setup' as any);
+      // The root layout now requires a lock; the start screen routes to it.
+      router.replace('/');
     }
   };
 
@@ -681,7 +683,7 @@ export default function PersonalSetupScreen() {
                 </Pressable>
                 <Pressable
                   onPress={async () => {
-                    await VaultService.triggerLightHaptic();
+                    void VaultService.triggerLightHaptic();
                     setCurfewEnabled(!curfewEnabled);
                   }}
                   accessibilityRole="checkbox"
