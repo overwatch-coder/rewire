@@ -26,6 +26,7 @@ import {
   Clock,
   Shuffle,
   LifeBuoy,
+  MessageCircle,
 } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
@@ -40,6 +41,7 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
 import { ConfirmationSheet } from '@/components/ConfirmationSheet';
+import { needsSetUp } from '@/services/guide/engine';
 import { VaultService, VaultState } from '@/services/vault';
 import GameContentService, {
   shuffleGameItems,
@@ -2841,7 +2843,10 @@ export default function EmergencySosScreen() {
     try {
       void VaultService.triggerSuccessHaptic();
       if (!loggedUrge) {
-        await VaultService.saveState((current) => ({ urgesPassed: current.urgesPassed + 1 }));
+        await VaultService.saveState((current) => ({
+          urgesPassed: current.urgesPassed + 1,
+          urgeTimes: [...current.urgeTimes, Date.now()].slice(-200),
+        }));
       }
       setLoggedUrge(true);
     } catch {
@@ -2931,6 +2936,17 @@ export default function EmergencySosScreen() {
           <LifeBuoy size={16} color={Palette.accentDanger} strokeWidth={2.2} />
           <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>In crisis? Get support</Text>
         </Pressable>
+        {/* An urge is no time to wait for a download. */}
+        {!needsSetUp() && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.replace('/(tabs)/ai-coach')}
+            style={[styles.supportLink, { borderColor: theme.borderSubtle, backgroundColor: theme.bgSurface }]}
+          >
+            <MessageCircle size={16} color={Palette.primaryPurple} strokeWidth={2.2} />
+            <Text style={[styles.supportLinkText, { color: theme.textPrimary }]}>Talk it through instead</Text>
+          </Pressable>
+        )}
 
         {/* 1. WHEEL VIEW */}
         {viewState === 'wheel' && (

@@ -17,6 +17,7 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
 import { LiquidGraph } from '@/components/LiquidGraph';
+import { WeekCard } from '@/components/WeekCard';
 import { VaultService, SlipLogEntry, VaultState } from '@/services/vault';
 
 const STATES = [
@@ -219,6 +220,8 @@ export default function LogCalendarScreen() {
             })}
           </ScrollView>
         </Animated.View>
+
+        {vaultState && <WeekCard vaultState={vaultState} />}
 
         {/* 2. Apple Liquid Graph Glass (Recovery Momentum Curve) */}
         <Animated.View entering={FadeInDown.delay(50).duration(340)}>

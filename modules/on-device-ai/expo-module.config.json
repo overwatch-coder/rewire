@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "OnDeviceAI.podspec",
+    "modules": ["OnDeviceAIModule"]
+  },
+  "android": {
+    "modules": ["com.rewire.ondeviceai.OnDeviceAIModule"]
+  }
+}

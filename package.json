@@ -13,8 +13,10 @@
     "expo-constants": "~58.0.14",
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",
+    "expo-file-system": "~58.0.17",
     "expo-font": "~58.0.11",
     "expo-haptics": "~58.0.8",
+    "expo-keep-awake": "~58.0.4",
     "expo-linking": "~58.0.17",
     "expo-local-authentication": "~58.0.3",
     "expo-router": "~58.0.35",
@@ -23,6 +25,7 @@
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "llama.rn": "0.13.0",
     "lucide-react-native": "^1.64.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -81,5 +84,8 @@
       "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@noble|lucide-react-native))"
     ],
     "testTimeout": 30000
+  },
+  "allowScripts": {
+    "llama.rn@0.13.0": true
   }
 }

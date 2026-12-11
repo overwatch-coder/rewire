@@ -120,7 +120,7 @@ describe('erase', () => {
     await vault.eraseAll();
     expect([...store.keys()]).toEqual([]);
     const state = await vault.loadState();
-    expect(status.resolveStatus(state, { hasPin: lock.hasPin(), isUnlocked: lock.isUnlocked() }, false)).toBe('new');
+    expect(status.resolveStatus(state, { hasPin: lock.hasPin(), hasQuestion: lock.hasQuestion(), isUnlocked: lock.isUnlocked() }, false)).toBe('new');
   });
 
   test('works when the vault is unreadable', async () => {

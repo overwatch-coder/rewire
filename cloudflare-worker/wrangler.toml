@@ -12,6 +12,16 @@ POSTING_ENABLED = "true"
 # Shown on the public policy pages.
 SUPPORT_EMAIL = "overwatchcoder@gmail.com"
 
+# Checks posts and reports against the community rules. Nothing is kept by it.
+[ai]
+binding = "AI"
+
+# Emails the moderator when something needs a decision. To turn it on: in the
+# Cloudflare dashboard set overwatchinc.me up under Email Sending, run
+# `wrangler secret put MODERATOR_EMAIL`, remove the # from these lines, deploy.
+# [[send_email]]
+# name = "EMAIL"
+
 [[routes]]
 pattern = "api.overwatchinc.me"
 custom_domain = true

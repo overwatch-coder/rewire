@@ -102,6 +102,22 @@ export default function SupportScreen() {
           ))}
         </View>
 
+        <View style={[styles.card, card]}>
+          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Worried about sexual thoughts about children?</Text>
+          <Text style={[styles.body, { color: theme.textSecondary }]}>
+            Stop It Now is confidential, and you can stay anonymous. It helps people before anyone is harmed, and
+            people worried about what they have looked at.
+          </Text>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => open('https://www.stopitnow.org', 'Visit stopitnow.org in your browser.')}
+            style={styles.primary}
+          >
+            <ExternalLink size={16} color="#FFFFFF" strokeWidth={2.2} />
+            <Text style={styles.primaryText}>Visit Stop It Now</Text>
+          </Pressable>
+        </View>
+
         <Text style={[styles.note, { color: theme.textMuted }]}>
           Rewire is a self-help tool. It is not medical care, therapy or an emergency service. If this is affecting
           your life, a doctor or licensed therapist can help.

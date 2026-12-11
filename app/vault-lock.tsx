@@ -35,6 +35,7 @@ import {
 } from '@/components/DisguiseSelector';
 import { PatternPad, PatternPadHandle } from '@/components/PatternPad';
 import { PinPad } from '@/components/PinPad';
+import { ForgotPasscode, SecurityQuestionSetup, useCountdown } from '@/components/SecurityQuestion';
 import { confirmAndEraseEverything } from '@/services/eraseData';
 import { isPredictablePin, LockService } from '@/services/lock';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
@@ -55,8 +56,74 @@ function timeUntil(time: number): string {
   return `in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
 
-
 export default function VaultLockScreen() {
+  const router = useRouter();
+  const [unlocked, setUnlocked] = useState(() => LockService.isUnlocked());
+  const [forgot, setForgot] = useState(false);
+
+  useEffect(() => LockService.subscribe(() => {
+    setUnlocked(LockService.isUnlocked());
+    if (LockService.isUnlocked()) setForgot(false);
+  }), []);
+
+  // Erasing never reveals anything, but it must not be something a stranger
+  // holding the phone can do on a whim: it takes the phone's own lock and a wait.
+  const startEraseWait = async () => {
+    if (!(await VaultService.confirmPhoneOwner('Confirm this is your phone'))) return;
+    try {
+      await LockService.requestErase();
+      setForgot(false);
+    } catch {
+      Alert.alert('That did not work', 'Please try again.');
+    }
+  };
+
+  const eraseNow = async () => {
+    if (!(await VaultService.confirmPhoneOwner('Confirm this is your phone'))) return;
+    if (await confirmAndEraseEverything()) router.replace('/');
+  };
+
+  const startAgain = () => {
+    const readyAt = LockService.eraseReadyAt();
+    if (!readyAt) {
+      Alert.alert(
+        'Start again as someone new?',
+        'Nobody can get back in without the passcode or the answer, not even us. You can start again with a new anonymous account, which erases everything here.\n\nSo that nobody else can do that to you, you confirm this is your phone and then wait 24 hours. Unlocking Rewire before then cancels it.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Start 24-hour wait', style: 'destructive', onPress: () => void startEraseWait() },
+        ]
+      );
+    } else if (readyAt > Date.now()) {
+      Alert.alert(
+        `You can start again ${timeUntil(readyAt)}`,
+        'Remembered it? Unlocking Rewire cancels this.',
+        [
+          { text: 'Keep waiting', style: 'cancel' },
+          { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
+        ]
+      );
+    } else {
+      Alert.alert('The wait is over', 'You can now erase everything in Rewire and start again as someone new.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
+        { text: 'Erase', style: 'destructive', onPress: () => void eraseNow() },
+      ]);
+    }
+  };
+
+  // The question itself is private, so it is only shown to the phone's owner.
+  const handleForgot = async () => {
+    if (!LockService.hasQuestion()) startAgain();
+    else if (await VaultService.confirmPhoneOwner('Confirm this is your phone')) setForgot(true);
+  };
+
+  if (unlocked && LockService.hasPin() && !LockService.hasQuestion()) return <SecurityQuestionSetup />;
+  if (forgot) return <ForgotPasscode onBack={() => setForgot(false)} onStartAgain={startAgain} />;
+  return <LockScreen onForgot={() => void handleForgot()} />;
+}
+
+function LockScreen({ onForgot }: { onForgot: () => void }) {
   const router = useRouter();
   const { theme } = useResolveTheme();
   const { width, height } = useWindowDimensions();
@@ -95,9 +162,8 @@ export default function VaultLockScreen() {
   useEffect(() => LockService.subscribe(() => setEraseReadyAt(LockService.eraseReadyAt())), []);
 
   const [lockedUntil, setLockedUntil] = useState(() => LockService.lockedUntil());
-  const [now, setNow] = useState(() => Date.now());
-  const waitSeconds = Math.max(0, Math.ceil((lockedUntil - now) / 1000));
-  const waiting = waitSeconds > 0;
+  const wait = useCountdown(lockedUntil);
+  const waiting = wait !== null;
 
   // Derived from stored state only. A link or route param must never be able to
   // put a configured vault back into setup.
@@ -142,12 +208,6 @@ export default function VaultLockScreen() {
     return unsub;
   }, []);
 
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [waiting]);
-
   useEffect(() => () => clearTimeout(failTimer.current), []);
 
   const haloStyle = useAnimatedStyle(() => ({
@@ -172,7 +232,6 @@ export default function VaultLockScreen() {
 
   const showLockout = (until: number) => {
     setStatusMsg('');
-    setNow(Date.now());
     setLockedUntil(until);
     AccessibilityInfo.announceForAccessibility('Too many tries. Wait before trying again.');
   };
@@ -359,51 +418,6 @@ export default function VaultLockScreen() {
     setStatusError(false);
   };
 
-  // Erasing never reveals anything, but it must not be something a stranger
-  // holding the phone can do on a whim: it takes the phone's own lock and a wait.
-  const startEraseWait = async () => {
-    if (!(await VaultService.confirmPhoneOwner('Confirm this is your phone'))) return;
-    try {
-      await LockService.requestErase();
-    } catch {
-      Alert.alert('That did not work', 'Please try again.');
-    }
-  };
-
-  const eraseNow = async () => {
-    if (!(await VaultService.confirmPhoneOwner('Confirm this is your phone'))) return;
-    if (await confirmAndEraseEverything()) router.replace('/');
-  };
-
-  const handleForgot = () => {
-    const readyAt = LockService.eraseReadyAt();
-    if (!readyAt) {
-      Alert.alert(
-        'Forgot your passcode?',
-        'Nobody can recover it, because only this phone has it. The only way back in is to erase everything and start again.\n\nSo that nobody else can do that to you, you confirm this is your phone and then wait 24 hours. Unlocking Rewire before then cancels it.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Start 24-hour wait', style: 'destructive', onPress: () => void startEraseWait() },
-        ]
-      );
-    } else if (readyAt > Date.now()) {
-      Alert.alert(
-        `You can erase ${timeUntil(readyAt)}`,
-        'Remembered it? Unlocking Rewire cancels this.',
-        [
-          { text: 'Keep waiting', style: 'cancel' },
-          { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
-        ]
-      );
-    } else {
-      Alert.alert('The wait is over', 'You can now erase everything in Rewire and start again.', [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
-        { text: 'Erase', style: 'destructive', onPress: () => void eraseNow() },
-      ]);
-    }
-  };
-
   const disguise = getActiveDisguiseInfo(vaultState);
   const DisguiseBadgeIcon = disguise.Icon;
 
@@ -414,7 +428,7 @@ export default function VaultLockScreen() {
         ? 'Enter your passcode'
         : 'Use Face ID or your fingerprint';
     const message = waiting
-      ? `Too many tries. Try again in ${Math.floor(waitSeconds / 60)}:${String(waitSeconds % 60).padStart(2, '0')}`
+      ? `Too many tries. Try again in ${wait}`
       : statusMsg || prompt;
     const primaryMethod: LockMethod | null =
       vaultState?.lockMethod === 'pattern'
@@ -541,7 +555,7 @@ export default function VaultLockScreen() {
               </Text>
             )}
             <View style={styles.unlockLinks}>
-              <Pressable accessibilityRole="button" onPress={handleForgot} style={styles.unlockLink}>
+              <Pressable accessibilityRole="button" onPress={onForgot} style={styles.unlockLink}>
                 <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>Forgot passcode?</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={() => router.push('/support')} style={styles.unlockLink}>

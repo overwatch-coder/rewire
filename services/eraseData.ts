@@ -1,6 +1,8 @@
 import { Alert, Platform } from 'react-native';
 import { CommunityApi } from './communityApi';
 import { resetCommunityIdentity } from './communityIdentity';
+import { unloadModel } from './guide/engine';
+import { deleteModel } from './guide/model';
 import { VaultService } from './vault';
 
 async function resetHomeIcon() {
@@ -18,6 +20,8 @@ async function resetHomeIcon() {
 async function eraseDevice() {
   await resetHomeIcon();
   await VaultService.eraseAll();
+  // Not private, but it should not outlive everything else.
+  await unloadModel().then(deleteModel).catch(() => {});
   resetCommunityIdentity();
 }
 

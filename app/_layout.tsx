@@ -109,7 +109,7 @@ function RootLayoutNav() {
         <Stack.Protected guard={status === 'new' || status === 'age-check'}>
           <Stack.Screen name="age-check" />
         </Stack.Protected>
-        <Stack.Protected guard={status === 'needs-setup' || status === 'locked'}>
+        <Stack.Protected guard={status === 'needs-setup' || status === 'needs-question' || status === 'locked'}>
           <Stack.Screen
             name="vault-lock"
             options={{

@@ -2,7 +2,6 @@ import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { LockService } from './lock';
-import { mentionsCrisis } from './crisis';
 import { rollOverHabits, toDateKey } from './habits';
 
 export interface HabitItem {
@@ -20,6 +19,10 @@ export interface JournalMessage {
   role: 'guide' | 'user';
   text: string;
   timestamp: string;
+  /** Where a guide message came from. Older ones have none. */
+  source?: 'ai' | 'written' | 'safety';
+  /** What the guide suggested doing, so it does not repeat itself. */
+  idea?: string;
 }
 
 export interface SlipLogEntry {
@@ -71,6 +74,8 @@ export interface VaultState {
   milestoneDays: number;
   lastPledgeDate: string | null;
   urgesPassed: number;
+  /** When recent urges were ridden out, oldest first. */
+  urgeTimes: number[];
   graceShields: number;
   selectedMood: string;
   moodByDay: Record<string, string>;
@@ -81,6 +86,8 @@ export interface VaultState {
   /** Local date the habits' doneToday flags belong to. */
   habitsDate: string;
   journalMessages: JournalMessage[];
+  /** Whether the guide may use an AI model on this phone. */
+  aiGuide: boolean;
 }
 
 const DEFAULT_HABITS: HabitItem[] = [
@@ -149,6 +156,7 @@ const DEFAULT_STATE: VaultState = {
   milestoneDays: 7,
   lastPledgeDate: null,
   urgesPassed: 0,
+  urgeTimes: [],
   graceShields: 0,
   selectedMood: '',
   moodByDay: {},
@@ -158,6 +166,7 @@ const DEFAULT_STATE: VaultState = {
   habits: DEFAULT_HABITS,
   habitsDate: '',
   journalMessages: DEFAULT_JOURNAL,
+  aiGuide: true,
 };
 
 const STORAGE_KEY = 'rewire_ondevice_vault_v4';
@@ -302,6 +311,8 @@ export const VaultService = {
         slipDays: saved.slipDays ?? [],
         slipLogs: saved.slipLogs ?? [],
         moodByDay: saved.moodByDay ?? {},
+        urgeTimes: Array.isArray(saved.urgeTimes) ? saved.urgeTimes.filter(Number.isFinite) : [],
+        aiGuide: saved.aiGuide !== false,
         hapticsEnabled: saved.hapticsEnabled === true,
         gameContentHistory: {
           recentWords: stringList(saved.gameContentHistory?.recentWords).slice(-20),
@@ -564,60 +575,6 @@ export const VaultService = {
       void this.triggerErrorHaptic();
       return false;
     }
-  },
-
-  generateLocalReflectionReply(userText: string, state: VaultState): string {
-    const lower = userText.toLowerCase();
-    const goalFocus = state.goals[0] || 'Mental Clarity';
-    const daysClean = Math.max(0, Math.floor((Date.now() - state.streakStartTimestamp) / 86400000));
-
-    if (mentionsCrisis(userText)) {
-      return 'I’m really glad you wrote that down. This app can’t give you the support you deserve right now, but a person can. Please tap “Get support” below to reach a free, confidential helpline, or call your local emergency number if you are in danger.';
-    }
-    if (
-      lower.includes('bed') ||
-      lower.includes('night') ||
-      lower.includes('sleep') ||
-      lower.includes('laying') ||
-      lower.includes('lying')
-    ) {
-      return `Late-night urges can feel harder when you are near familiar cues. If it feels safe, change rooms, put your phone out of reach, and focus on your goal of ${goalFocus}.`;
-    }
-    if (
-      lower.includes('stress') ||
-      lower.includes('work') ||
-      lower.includes('tired') ||
-      lower.includes('exhausted') ||
-      lower.includes('anxious')
-    ) {
-      return `You may be looking for relief from stress. Try a few slow breaths, drink some water, or take a short break before deciding what to do next.`;
-    }
-    if (
-      lower.includes('scroll') ||
-      lower.includes('instagram') ||
-      lower.includes('tiktok') ||
-      lower.includes('trigger') ||
-      lower.includes('saw')
-    ) {
-      return `If something online is making this harder, close the feed and step away for a few minutes. You can choose what to do next after the moment passes.`;
-    }
-    if (
-      lower.includes('bored') ||
-      lower.includes('alone') ||
-      lower.includes('weekend') ||
-      lower.includes('nothing to do')
-    ) {
-      return `A change of activity may help. Move to another room, take a short walk if it is safe, or contact someone you trust.`;
-    }
-    if (
-      lower.includes('slip') ||
-      lower.includes('relapse') ||
-      lower.includes('failed') ||
-      lower.includes('messed up')
-    ) {
-      return `A setback does not erase the work you have done. Consider noting what happened, what support might help, and one manageable next step.`;
-    }
-    return `Your note is saved on this device (Day ${daysClean} · target: ${state.milestoneDays}d). Take a moment to breathe, step away from a trigger if you can, and choose one small next step toward ${goalFocus.toLowerCase()}.`;
   },
 
   async triggerLightHaptic(): Promise<void> {
