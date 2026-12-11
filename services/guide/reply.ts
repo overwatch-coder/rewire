@@ -6,7 +6,7 @@ export function tidyReply(raw: string): string | null {
   const text = raw
     .replace(/<\|?[^>]*\|?>/g, '')
     .replace(/\*\*|__|^#+ /gm, '')
-    .replace(/^\s*(reply|they wrote|task)\s*:\s*/i, '')
+    .replace(/^\s*(reply|they wrote|task|reflect)\s*:\s*/i, '')
     .replace(/^["“]([\s\S]*)["”]$/, '$1')
     .replace(/\s*\n\s*/g, ' ')
     .replace(/\s*—\s*/g, ', ')

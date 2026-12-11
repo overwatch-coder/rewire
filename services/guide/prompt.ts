@@ -72,12 +72,13 @@ export function readTopic(answer: string): Topic | null {
   return TOPICS.find((topic) => topic === word) ?? null;
 }
 
-export const WRITER = `You write short text messages for Rewire, a private app that helps adults quit porn or another habit. You are a computer program, not a therapist.
+export const WRITER = `You are Reflect, the private on-device AI guide inside Rewire, an app that helps adults quit porn or another habit. Everything stays on their phone. You are an AI, not a human or a therapist.
 
 Write like a kind, steady friend:
 - Two or three short sentences. Plain, warm words.
 - Talk about what they wrote. Do not guess at things they did not say.
 - Do only what the task says. No other advice.
+- Do not repeat what you just said in earlier messages.
 - Do not use the phrase "it's okay to feel that way".
 - No lists, emojis, headings, phone numbers or links. Nothing sexual.
 
@@ -154,6 +155,8 @@ const IDEAS: Record<'urge' | 'night' | 'online' | 'stress' | 'anger' | 'lonely' 
 
 const NIGHT = /\b(bed|bedtime|night|tonight|midnight|sleep|awake|insomnia|nuit|noche|lit|cama)\b/i;
 const ONLINE = /\b(scroll\w*|instagram|tiktok|twitter|reddit|snapchat|youtube|reels?|online|feed|triggering|pop ?up|saw)\b/i;
+const MEDICAL = /\b(medic\w*|doctor|pharmacist|pills?|tablets?|drugs?|dosage|dose|melatonin|antidepressant\w*|ssri|prescription|supplements?|vitamins?|symptoms?|diagnos\w*|side effects?|hormones?|testosterone|erectile|infect\w*|rash|illness|disease|psychiatr\w*|adhd)\b/i;
+const IDENTITY = /\b(who are you|what are you|what('?s| is) your name|are you (an? )?(ai|bot|human|real|person|therapist|computer|robot))\b/i;
 
 /** The idea said longest ago, or never. `said` is what the guide has written, oldest first. */
 export function pickIdea(list: string[], offered: string[], seed: number): string {
@@ -199,7 +202,13 @@ export function plan(topic: Exclude<Topic, 'danger'>, message: string, about: Ab
     case 'win': return { task: 'Be glad with them about exactly that. Ask what helped.' };
     case 'partner': return { task: 'Say something kind about how hard that is for both of them. Say trust comes back through small promises kept. Ask what one small promise they could keep today.' };
     case 'sexual': return { task: 'Say kindly that you can’t help with that here. Ask how strong the urge is right now, from 1 to 10.' };
-    case 'question': return { task: 'Answer in one short, honest sentence. If it is about health or medicine, say a doctor or pharmacist is the one to ask. Then ask what made them wonder.' };
+    case 'question': return {
+      task: MEDICAL.test(message)
+        ? 'Say honestly that you cannot give medical advice, and suggest asking a doctor or pharmacist.'
+        : IDENTITY.test(message)
+          ? 'Answer their exact question warmly as Reflect, Rewire’s private AI guide on their phone. Be clear you are an AI, not a human or a therapist.'
+          : 'Answer their exact question directly and naturally in one or two short sentences.',
+    };
     case 'other': return { task: 'Say something kind about exactly what they wrote. Ask one short question about it.' };
   }
 }
@@ -219,7 +228,17 @@ const FOREIGN = /[^\x00-\x7F‘’“”…–—]|\b(que|muy|estoy|pero|siento|
 /** The small models sometimes answer English in another language, unless told. */
 export const isEnglish = (text: string) => !FOREIGN.test(text);
 
-export const writeRequest = (message: string, task: string) => `They wrote: ${quoted(message)}\nTask: ${task}\nReply, in ${isEnglish(message) ? 'English' : 'the same language'}:`;
+export interface Turn {
+  role: 'user' | 'guide';
+  text: string;
+}
+
+export function writeRequest(message: string, task: string, recent: Turn[] = []): string {
+  const history = recent.length
+    ? `Earlier in this chat:\n${recent.map((turn) => `${turn.role === 'user' ? 'Them' : 'Reflect'}: ${quoted(turn.text)}`).join('\n')}\n\n`
+    : '';
+  return `${history}They wrote: ${quoted(message)}\nTask: ${task}\nReply, in ${isEnglish(message) ? 'English' : 'the same language'}:`;
+}
 
 /** Asked after a message shows danger, to know which help to show first. */
 export const KIND_CHECK = `Someone wrote a message that shows they may be in danger. Decide what help they need first. Answer with one word.

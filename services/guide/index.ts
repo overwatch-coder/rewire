@@ -48,9 +48,15 @@ export async function guideReply(message: string, state: VaultState, onText?: (t
     const offered = guide.flatMap(({ idea }) => idea ?? []);
     const about = { daysClean: daysClean(state), goal: state.goals[0] ?? '', hardDay: hardDayToday(state) };
     const { task, idea } = (before?.idea && planNext(message, offered)) || plan(topic ?? 'other', message, about, offered);
+    const last = state.journalMessages.at(-1);
+    const prior = last?.role === 'user' && last.text === message ? state.journalMessages.slice(0, -1) : state.journalMessages;
+    const recent = prior
+      .filter(({ role, source }) => role === 'user' || source === 'ai' || source === 'written')
+      .slice(-4)
+      .map(({ role, text }) => ({ role, text }));
     const reply = await put({
       system: WRITER,
-      user: writeRequest(message, task),
+      user: writeRequest(message, task, recent),
       maxTokens: 160,
       temperature: 0.6,
       onText: onText && ((text) => {

@@ -56,6 +56,7 @@ export default function ReflectGuideScreen() {
   const [input, setInput] = useState('');
   /** Null when the guide is quiet, otherwise what it has written so far. */
   const [draft, setDraft] = useState<string | null>(null);
+  const sendingRef = useRef(false);
   const [reported, setReported] = useState<string[]>([]);
 
   useEffect(() => {
@@ -85,17 +86,18 @@ export default function ReflectGuideScreen() {
   };
 
   const sendExchange = async (userText: string) => {
-    if (draft !== null) return;
-    const state = await VaultService.saveState((current) => ({
-      journalMessages: [...current.journalMessages, {
-        id: `u-${Date.now()}`,
-        role: 'user',
-        text: userText,
-        timestamp: formatNow(),
-      }],
-    }));
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setDraft('');
     try {
+      const state = await VaultService.saveState((current) => ({
+        journalMessages: [...current.journalMessages, {
+          id: `u-${Date.now()}`,
+          role: 'user',
+          text: userText,
+          timestamp: formatNow(),
+        }],
+      }));
       // Instant replies feel like nobody read the message.
       const [reply] = await Promise.all([
         guideReply(userText, state, setDraft),
@@ -113,13 +115,14 @@ export default function ReflectGuideScreen() {
       // Show the ways to reach a person straight away. Nothing is called.
       if (reply.help) openHelp(reply.help);
     } finally {
+      sendingRef.current = false;
       setDraft(null);
     }
   };
 
   const handleSend = async () => {
     const trimmed = input.trim();
-    if (!trimmed || draft !== null) return;
+    if (!trimmed || sendingRef.current) return;
     void VaultService.triggerLightHaptic();
     setInput('');
     try {

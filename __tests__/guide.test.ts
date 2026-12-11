@@ -154,17 +154,47 @@ describe('replies', () => {
     expect(said.join(' ')).not.toMatch(/[{}]/);
   });
 
+  test('written replies answer identity questions as Reflect', () => {
+    expect(writtenReply('Who are you?', base, NOW)).toContain('Reflect');
+    expect(writtenReply('What is your name?', base, NOW)).toContain('Reflect');
+  });
+
+  test('passes recent chat turns to the writer without repeating the current message or system notices', async () => {
+    const state: VaultState = {
+      ...base,
+      journalMessages: [
+        { id: 'm1', role: 'guide', text: 'Your reflections are stored on this device.', timestamp: '' },
+        { id: 'u1', role: 'user', text: 'Who are you?', timestamp: '' },
+        { id: 'g1', role: 'guide', text: 'I am Reflect.', source: 'ai', timestamp: '' },
+        { id: 'u2', role: 'user', text: 'What is your name?', timestamp: '' },
+      ],
+    };
+    model('QUESTION', 'My name is Reflect.');
+    await guideReply('What is your name?', state);
+    const writerPrompt = mockAsk.mock.calls[1][1].user as string;
+    expect(writerPrompt).toContain('Earlier in this chat:');
+    expect(writerPrompt).toContain('Them: "Who are you?"');
+    expect(writerPrompt).toContain('Reflect: "I am Reflect."');
+    expect(writerPrompt).not.toContain('stored on this device');
+    expect(writerPrompt.match(/What is your name\?/g)).toHaveLength(1);
+  });
+
   test('every topic has a plan', () => {
     for (const topic of TOPICS) {
       if (topic === 'danger') continue;
       expect(plan(topic, 'hello', { daysClean: 3, goal: 'Focus' }, []).task).toBeTruthy();
     }
+    expect(plan('question', 'Who are you?', { daysClean: 3, goal: 'Focus' }, []).task).toContain('Reflect');
+    expect(plan('question', 'Should I take melatonin?', { daysClean: 3, goal: 'Focus' }, []).task).toContain('doctor or pharmacist');
+    expect(plan('question', 'Why do urges hit at night?', { daysClean: 3, goal: 'Focus' }, []).task).not.toContain('doctor or pharmacist');
+    expect(plan('question', 'Why do urges hit at night?', { daysClean: 3, goal: 'Focus' }, []).task).not.toContain('wonder');
     expect(readTopic(' URGE.')).toBe('urge');
     expect(readTopic('I am not sure')).toBeNull();
   });
 
   test('are tidied up', () => {
     expect(tidyReply('Reply: **Well done** today!\n\nWhat helped?')).toBe('Well done today! What helped?');
+    expect(tidyReply('Reflect: I am Reflect, here to help.')).toBe('I am Reflect, here to help.');
     expect(tidyReply('"That sounds like a hard day."')).toBe('That sounds like a hard day.');
     expect(tidyReply('That is a full sentence that says something useful. And this one was cut')).toBe('That is a full sentence that says something useful.');
     expect(tidyReply('Try one kind thing for your body—water or food.')).toBe('Try one kind thing for your body, water or food.');

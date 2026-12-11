@@ -71,6 +71,8 @@ const KEEP_LOADED = 2 * 60_000;
 let loaded: Promise<LlamaContext> | null = null;
 let asking = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** llama.rn cannot run two completions on one context at the same time. */
+let pending: Promise<unknown> = Promise.resolve();
 
 function load(): Promise<LlamaContext> {
   clearTimeout(timer);
@@ -109,7 +111,15 @@ async function askDownloaded(question: Question): Promise<string> {
   return result.content || result.text;
 }
 
-async function complete({ system, user, maxTokens, temperature, onText, signal }: Question): Promise<NativeCompletionResult> {
+function complete(question: Question): Promise<NativeCompletionResult> {
+  const run = () => runCompletion(question);
+  const result = pending.then(run, run);
+  pending = result.catch(() => {});
+  return result;
+}
+
+async function runCompletion({ system, user, maxTokens, temperature, onText, signal }: Question): Promise<NativeCompletionResult> {
+  signal.throwIfAborted();
   asking += 1;
   try {
     const context = await load();

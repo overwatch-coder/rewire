@@ -102,6 +102,13 @@ const TOPICS: { match: RegExp; replies: string[] }[] = [
     ],
   },
   {
+    match: /\b(who are you|what are you|what('?s| is) your name|are you (an? )?(ai|bot|human|real|person|therapist|computer))\b/,
+    replies: [
+      'I’m Reflect, Rewire’s private guide. I’m here to help you talk through urges, slips, or rough moments — not a human or a therapist, and everything stays on your phone.',
+      'I’m Reflect, built into Rewire to give you a private place to check in. Everything stays on this phone. What’s on your mind?',
+    ],
+  },
+  {
     match: GREETING,
     replies: ['I’m here. How is today going?', 'Anytime. What’s on your mind?'],
   },
