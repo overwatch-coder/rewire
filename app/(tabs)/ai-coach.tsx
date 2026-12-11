@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   AccessibilityInfo,
   View,
@@ -16,14 +16,14 @@ import Animated, {
   FadeInUp,
   LinearTransition,
 } from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { useModel } from '@/components/GuideDownload';
 import { GuideSetUp } from '@/components/GuideSetUp';
 import { TopNav } from '@/components/TopNav';
 import { crisisKind } from '@/services/crisis';
 import { guideReply } from '@/services/guide';
-import { currentEngine, needsSetUp } from '@/services/guide/engine';
+import { currentEngine, needsSetUp, warmUpModel } from '@/services/guide/engine';
 import { reportReply } from '@/services/guide/report';
 import { VaultService, JournalMessage, VaultState } from '@/services/vault';
 import { Dialog } from '@/services/dialog';
@@ -47,6 +47,22 @@ const PROMPTS = [
   },
 ];
 
+const formatNow = () => {
+  const d = new Date();
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const hr12 = h % 12 || 12;
+  return `${hr12}:${m < 10 ? `0${m}` : m} ${ampm}`;
+};
+
+const makeUserMessage = (text: string): JournalMessage => ({
+  id: `u-${Date.now()}`,
+  role: 'user',
+  text,
+  timestamp: formatNow(),
+});
+
 export default function ReflectGuideScreen() {
   const router = useRouter();
   const { theme } = useResolveTheme();
@@ -54,6 +70,8 @@ export default function ReflectGuideScreen() {
 
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [input, setInput] = useState('');
+  /** Shown immediately on send while encrypted storage finishes writing. */
+  const [pendingUser, setPendingUser] = useState<JournalMessage | null>(null);
   /** Null when the guide is quiet, otherwise what it has written so far. */
   const [draft, setDraft] = useState<string | null>(null);
   const sendingRef = useRef(false);
@@ -67,7 +85,10 @@ export default function ReflectGuideScreen() {
   }, []);
   useModel();
 
-  const messages: JournalMessage[] = vaultState?.journalMessages ?? [];
+  const savedMessages: JournalMessage[] = vaultState?.journalMessages ?? [];
+  const messages: JournalMessage[] = pendingUser && !savedMessages.some((m) => m.id === pendingUser.id)
+    ? [...savedMessages, pendingUser]
+    : savedMessages;
   const lastEntry = messages.findLast((message) => message.role === 'user');
   const lastSafety = messages.at(-1)?.source === 'safety' ? messages.at(-1) : undefined;
   const helpKind = lastSafety?.help ?? (lastEntry ? crisisKind(lastEntry.text) : null);
@@ -76,35 +97,42 @@ export default function ReflectGuideScreen() {
   const usesAi = Boolean(vaultState?.aiGuide && currentEngine());
   const locked = needsSetUp();
 
-  const formatNow = () => {
-    const d = new Date();
-    const h = d.getHours();
-    const m = d.getMinutes();
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    const hr12 = h % 12 || 12;
-    return `${hr12}:${m < 10 ? `0${m}` : m} ${ampm}`;
-  };
+  useFocusEffect(useCallback(() => {
+    if (usesAi && !locked) warmUpModel();
+  }, [usesAi, locked]));
 
   const sendExchange = async (userText: string) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
+    let active = true;
+    const onDraft = (text: string) => {
+      if (active) setDraft(text);
+    };
+    const userMessage = makeUserMessage(userText);
+    setPendingUser(userMessage);
     setDraft('');
     try {
-      const state = await VaultService.saveState((current) => ({
-        journalMessages: [...current.journalMessages, {
-          id: `u-${Date.now()}`,
-          role: 'user',
-          text: userText,
-          timestamp: formatNow(),
-        }],
+      const current = vaultState ?? await VaultService.loadState();
+      const nextState: VaultState = {
+        ...current,
+        journalMessages: [...current.journalMessages, userMessage],
+      };
+      // Save and think in parallel so the bubble appears immediately and the AI does not wait on storage.
+      const saveUser = VaultService.saveState((state) => ({
+        journalMessages: [...state.journalMessages, userMessage],
       }));
       // Instant replies feel like nobody read the message.
-      const [reply] = await Promise.all([
-        guideReply(userText, state, setDraft),
-        new Promise((resolve) => setTimeout(resolve, 400)),
+      const [[reply]] = await Promise.all([
+        Promise.all([
+          guideReply(userText, nextState, onDraft),
+          new Promise((resolve) => setTimeout(resolve, 400)),
+        ]),
+        saveUser,
       ]);
-      await VaultService.saveState((current) => ({
-        journalMessages: [...current.journalMessages, {
+      setPendingUser(null);
+      setDraft(reply.text);
+      await VaultService.saveState((state) => ({
+        journalMessages: [...state.journalMessages, {
           id: `g-${Date.now()}`,
           role: 'guide',
           ...reply,
@@ -115,7 +143,9 @@ export default function ReflectGuideScreen() {
       // Show the ways to reach a person straight away. Nothing is called.
       if (reply.help) openHelp(reply.help);
     } finally {
+      active = false;
       sendingRef.current = false;
+      setPendingUser(null);
       setDraft(null);
     }
   };

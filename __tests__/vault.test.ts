@@ -1,4 +1,4 @@
-import { failReads, reset, store } from '../test-support/secureStore';
+import { failReads, ops, reset, store } from '../test-support/secureStore';
 
 jest.mock('expo-secure-store', () => require('../test-support/secureStore').secureStoreMock);
 jest.mock('expo-local-authentication', () => ({}));
@@ -81,6 +81,33 @@ describe('saving', () => {
     const third = (await coldStart().vault.loadState()).journalMessages;
     expect(third.map((item) => item.text)).toEqual(['only']);
     expect([...store.keys()].filter((key) => key.startsWith('rewire_journal_message_'))).toHaveLength(1);
+  });
+
+  test('appending a message only writes the new message and its index page', async () => {
+    const { vault } = coldStart();
+    await vault.saveState({ journalMessages: Array.from({ length: 40 }, (_, i) => message(`m${i}`)) });
+
+    ops.length = 0;
+    // Crossing onto page 1 writes the message, page 1, and updates pageCount (never re-reads or rewrites page 0 or VAULT).
+    await vault.saveState((current) => ({ journalMessages: [...current.journalMessages, message('m40')] }));
+    expect(ops).toEqual([
+      { op: 'set', key: 'rewire_journal_message_entry_40_0' },
+      { op: 'set', key: 'rewire_journal_index_page_1' },
+      { op: 'set', key: 'rewire_journal_index_v1' },
+    ]);
+
+    ops.length = 0;
+    // Another message on page 1 only writes the message and page 1 (2 calls total).
+    await vault.saveState((current) => ({ journalMessages: [...current.journalMessages, message('m41')] }));
+    expect(ops).toEqual([
+      { op: 'set', key: 'rewire_journal_message_entry_41_0' },
+      { op: 'set', key: 'rewire_journal_index_page_1' },
+    ]);
+
+    const reopened = (await coldStart().vault.loadState()).journalMessages;
+    expect(reopened).toHaveLength(42);
+    expect(reopened[40].text).toBe('m40');
+    expect(reopened[41].text).toBe('m41');
   });
 });
 

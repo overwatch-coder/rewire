@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -15,8 +15,22 @@ export default function AgeCheckScreen() {
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
   const [error, setError] = useState('');
+  const monthRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const yearRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => VaultService.subscribe(setVaultState), []);
+
+  const handleMonthChange = (text: string) => {
+    const digits = text.replace(/\D/g, '').slice(0, 2);
+    const grew = digits.length > month.length;
+    if (grew && digits.length === 1 && Number(digits) >= 2) {
+      setMonth(`0${digits}`);
+      yearRef.current?.focus();
+      return;
+    }
+    setMonth(digits);
+    if (grew && digits.length === 2) yearRef.current?.focus();
+  };
 
   const submit = async () => {
     const today = new Date();
@@ -78,22 +92,32 @@ export default function AgeCheckScreen() {
           </Text>
           <View style={styles.inputs}>
             <TextInput
+              ref={monthRef}
               accessibilityLabel="Birth month"
               value={month}
-              onChangeText={(text) => setMonth(text.replace(/\D/g, ''))}
+              onChangeText={handleMonthChange}
               placeholder="MM"
               placeholderTextColor={theme.textMuted}
               keyboardType="number-pad"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => yearRef.current?.focus()}
               maxLength={2}
               style={[inputStyle, styles.month]}
             />
             <TextInput
+              ref={yearRef}
               accessibilityLabel="Birth year"
               value={year}
               onChangeText={(text) => setYear(text.replace(/\D/g, ''))}
+              onKeyPress={({ nativeEvent }) => {
+                if (nativeEvent.key === 'Backspace' && year === '') monthRef.current?.focus();
+              }}
               placeholder="YYYY"
               placeholderTextColor={theme.textMuted}
               keyboardType="number-pad"
+              returnKeyType="done"
+              onSubmitEditing={() => void submit()}
               maxLength={4}
               style={[inputStyle, styles.flex]}
             />
