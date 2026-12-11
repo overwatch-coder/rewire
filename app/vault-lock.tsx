@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   AccessibilityInfo,
-  Alert,
   View,
   Text,
   Pressable,
@@ -39,11 +38,12 @@ import { ForgotPasscode, SecurityQuestionSetup, useCountdown } from '@/component
 import { confirmAndEraseEverything } from '@/services/eraseData';
 import { isPredictablePin, LockService } from '@/services/lock';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
+import { Dialog } from '@/services/dialog';
 
 const PATTERN_MINIMUM = 4;
 
 function warnEraseCancelled() {
-  Alert.alert(
+  Dialog.alert(
     'Erase cancelled',
     'Someone asked to erase Rewire from the lock screen. Unlocking it stopped that. If it was not you, someone else has been using your phone.'
   );
@@ -74,7 +74,7 @@ export default function VaultLockScreen() {
       await LockService.requestErase();
       setForgot(false);
     } catch {
-      Alert.alert('That did not work', 'Please try again.');
+      Dialog.alert('That did not work', 'Please try again.');
     }
   };
 
@@ -86,7 +86,7 @@ export default function VaultLockScreen() {
   const startAgain = () => {
     const readyAt = LockService.eraseReadyAt();
     if (!readyAt) {
-      Alert.alert(
+      Dialog.alert(
         'Start again as someone new?',
         'Nobody can get back in without the passcode or the answer, not even us. You can start again with a new anonymous account, which erases everything here.\n\nSo that nobody else can do that to you, you confirm this is your phone and then wait 24 hours. Unlocking Rewire before then cancels it.',
         [
@@ -95,7 +95,7 @@ export default function VaultLockScreen() {
         ]
       );
     } else if (readyAt > Date.now()) {
-      Alert.alert(
+      Dialog.alert(
         `You can start again ${timeUntil(readyAt)}`,
         'Remembered it? Unlocking Rewire cancels this.',
         [
@@ -104,7 +104,7 @@ export default function VaultLockScreen() {
         ]
       );
     } else {
-      Alert.alert('The wait is over', 'You can now erase everything in Rewire and start again as someone new.', [
+      Dialog.alert('The wait is over', 'You can now erase everything in Rewire and start again as someone new.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
         { text: 'Erase', style: 'destructive', onPress: () => void eraseNow() },
@@ -559,7 +559,7 @@ function LockScreen({ onForgot }: { onForgot: () => void }) {
                 <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>Forgot passcode?</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={() => router.push('/support')} style={styles.unlockLink}>
-                <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>Get support</Text>
+                <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>Get help</Text>
               </Pressable>
             </View>
           </View>

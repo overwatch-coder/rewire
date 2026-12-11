@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   AccessibilityInfo,
-  Alert,
   View,
   Text,
   TextInput,
@@ -22,11 +21,12 @@ import { Palette, useResolveTheme } from '@/constants/Theme';
 import { useModel } from '@/components/GuideDownload';
 import { GuideSetUp } from '@/components/GuideSetUp';
 import { TopNav } from '@/components/TopNav';
-import { mentionsCrisis } from '@/services/crisis';
+import { crisisKind } from '@/services/crisis';
 import { guideReply } from '@/services/guide';
 import { currentEngine, needsSetUp } from '@/services/guide/engine';
 import { reportReply } from '@/services/guide/report';
 import { VaultService, JournalMessage, VaultState } from '@/services/vault';
+import { Dialog } from '@/services/dialog';
 
 const PROMPTS = [
   {
@@ -68,7 +68,10 @@ export default function ReflectGuideScreen() {
 
   const messages: JournalMessage[] = vaultState?.journalMessages ?? [];
   const lastEntry = messages.findLast((message) => message.role === 'user');
-  const showSupport = Boolean(lastEntry && mentionsCrisis(lastEntry.text)) || messages.at(-1)?.source === 'safety';
+  const lastSafety = messages.at(-1)?.source === 'safety' ? messages.at(-1) : undefined;
+  const helpKind = lastSafety?.help ?? (lastEntry ? crisisKind(lastEntry.text) : null);
+  const showSupport = Boolean(lastSafety || helpKind);
+  const openHelp = (kind = helpKind ?? 'general') => router.push({ pathname: '/support', params: { kind } });
   const usesAi = Boolean(vaultState?.aiGuide && currentEngine());
   const locked = needsSetUp();
 
@@ -107,6 +110,8 @@ export default function ReflectGuideScreen() {
         }],
       }));
       AccessibilityInfo.announceForAccessibility(reply.text);
+      // Show the ways to reach a person straight away. Nothing is called.
+      if (reply.help) openHelp(reply.help);
     } finally {
       setDraft(null);
     }
@@ -121,12 +126,12 @@ export default function ReflectGuideScreen() {
       await sendExchange(trimmed);
     } catch {
       setInput(trimmed);
-      Alert.alert('Not saved', 'Your reflection could not be saved on this device. Please try again.');
+      Dialog.alert('Not saved', 'Your reflection could not be saved on this device. Please try again.');
     }
   };
 
   const confirmClear = () => {
-    Alert.alert('Delete all reflections?', 'This permanently removes every reflection on this device.', [
+    Dialog.alert('Delete all reflections?', 'This permanently removes every reflection on this device.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void handleClearVaultNotes() },
     ]);
@@ -151,12 +156,12 @@ export default function ReflectGuideScreen() {
       try {
         await reportReply(message.text, reason);
         setReported((ids) => [...ids, message.id]);
-        Alert.alert('Thank you', 'We’ll use it to make the guide better.');
+        Dialog.alert('Thank you', 'We’ll use it to make the guide better.');
       } catch {
-        Alert.alert('Not sent', 'Check your connection and try again.');
+        Dialog.alert('Not sent', 'Check your connection and try again.');
       }
     };
-    Alert.alert('Report this reply?', 'This sends us the guide’s words, and nothing else. We can’t see who sent it or what you wrote.', [
+    Dialog.alert('Report this reply?', 'This sends us the guide’s words, and nothing else. We can’t see who sent it or what you wrote.', [
       { text: 'Harmful or offensive', onPress: () => void send('Harmful or offensive') },
       { text: 'Wrong or unhelpful', onPress: () => void send('Wrong or unhelpful') },
       { text: 'Cancel', style: 'cancel' },
@@ -314,11 +319,11 @@ export default function ReflectGuideScreen() {
           {showSupport && (
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push('/support')}
+              onPress={() => openHelp()}
               style={styles.supportBtn}
             >
               <LifeBuoy size={17} color="#FFFFFF" strokeWidth={2.2} />
-              <Text style={styles.supportText}>Get support</Text>
+              <Text style={styles.supportText}>Get help</Text>
             </Pressable>
           )}
           <ScrollView
@@ -326,6 +331,17 @@ export default function ReflectGuideScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.promptsRow}
           >
+            {!showSupport && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Get help from a person"
+                onPress={() => openHelp('general')}
+                style={[styles.promptChip, styles.helpChip, { backgroundColor: Palette.accentDangerSoft, borderColor: Palette.accentDangerBorder }]}
+              >
+                <LifeBuoy size={14} color={theme.dangerText} strokeWidth={2.3} />
+                <Text style={[styles.promptChipText, { color: theme.dangerText }]}>Get help</Text>
+              </Pressable>
+            )}
             {PROMPTS.map((p) => (
               <Pressable
                 key={p.label}
@@ -491,6 +507,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
+  helpChip: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   promptChipText: {
     fontSize: 12.5,
     fontWeight: '500',

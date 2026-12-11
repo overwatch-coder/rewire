@@ -6,7 +6,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -30,8 +29,10 @@ import Animated, {
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GlassCard } from '@/components/GlassCard';
+import { Sheet } from '@/components/Sheet';
 import { toggleHabit as toggleHabitIn } from '@/services/habits';
 import { VaultService, HabitItem, VaultState } from '@/services/vault';
+import { Dialog } from '@/services/dialog';
 
 type FilterType = 'all' | 'daily' | 'detox';
 
@@ -259,7 +260,6 @@ export default function ChallengesScreen() {
   const { theme } = useResolveTheme();
   const [filter, setFilter] = useState<FilterType>('all');
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
-  const [newHabitTitle, setNewHabitTitle] = useState('');
   const [showAddBox, setShowAddBox] = useState(false);
 
   useEffect(() => {
@@ -284,7 +284,7 @@ export default function ChallengesScreen() {
     if (!habit) return;
 
     const undoing = habit.doneToday;
-    Alert.alert(
+    Dialog.alert(
       undoing ? "Undo today's check-in?" : 'Did you complete this today?',
       undoing
         ? `This removes one day from ${habit.title}'s progress. You can check it in again later.`
@@ -299,7 +299,7 @@ export default function ChallengesScreen() {
                 void VaultService.triggerLightHaptic();
                 await VaultService.saveState((current) => ({ habits: toggleHabitIn(current.habits, id) }));
               } catch {
-                Alert.alert(
+                Dialog.alert(
                   'Check-in not saved',
                   'Your progress could not be updated. Please try again.'
                 );
@@ -311,23 +311,6 @@ export default function ChallengesScreen() {
     );
   };
 
-  const handleAddHabit = async () => {
-    const trimmed = newHabitTitle.trim();
-    if (!trimmed || !vaultState) return;
-    void VaultService.triggerMediumHaptic();
-    const added: HabitItem = {
-      id: `custom-${Date.now()}`,
-      category: filter === 'detox' ? 'detox' : 'daily',
-      title: trimmed,
-      desc: 'Personal routine saved in your on-device vault',
-      progressDays: 0,
-      targetDays: vaultState.milestoneDays || 7,
-      doneToday: false,
-    };
-    await VaultService.saveState((current) => ({ habits: [added, ...current.habits] }));
-    setNewHabitTitle('');
-    setShowAddBox(false);
-  };
 
   const visible = habits.filter(
     (h) => filter === 'all' || h.category === filter
@@ -525,93 +508,158 @@ export default function ChallengesScreen() {
           ))}
         </View>
 
-        {/* 4. Add Personal Routine Drawer */}
-        {showAddBox ? (
-          <Animated.View
-            entering={FadeInDown.duration(200)}
-            style={[
-              styles.addBoxCard,
-              {
-                backgroundColor: theme.bgSurface,
-                borderColor: Palette.primaryPurpleBorder,
-              },
-            ]}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            VaultService.triggerLightHaptic();
+            setShowAddBox(true);
+          }}
+          style={[
+            styles.openAddBtn,
+            {
+              backgroundColor: theme.bgSurface,
+              borderColor: theme.borderSubtle,
+            },
+          ]}
+        >
+          <Plus size={16} color={Palette.primaryPurple} strokeWidth={2.4} />
+          <Text
+            style={[styles.openAddText, { color: Palette.primaryPurple }]}
           >
-            <Text style={[styles.addBoxTitle, { color: theme.textPrimary }]}>
-              Create Personal Boundary
-            </Text>
-            <TextInput
-              value={newHabitTitle}
-              onChangeText={setNewHabitTitle}
-              placeholder="e.g. 15-minute screen-free reading before sleep"
-              placeholderTextColor={theme.textMuted}
-              enterKeyHint="done"
-              style={[
-                styles.addInput,
-                {
-                  backgroundColor: theme.bgSurfaceRaised,
-                  borderColor: theme.borderSubtle,
-                  color: theme.textPrimary,
-                },
-              ]}
-            />
-            <View style={styles.addActionsRow}>
-              <Pressable
-                onPress={() => {
-                  setShowAddBox(false);
-                  setNewHabitTitle('');
-                }}
-                style={[
-                  styles.cancelBtn,
-                  {
-                    backgroundColor: theme.bgSurfaceRaised,
-                    borderColor: theme.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.cancelBtnText, { color: theme.textSecondary }]}
-                >
-                  Cancel
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={handleAddHabit}
-                style={[
-                  styles.saveBtn,
-                  { backgroundColor: Palette.primaryPurple },
-                ]}
-              >
-                <Plus size={15} color="#FFFFFF" strokeWidth={2.4} />
-                <Text style={styles.saveBtnText}>Save Routine</Text>
-              </Pressable>
-            </View>
-          </Animated.View>
-        ) : (
-          <Pressable
-            onPress={() => {
-              VaultService.triggerLightHaptic();
-              setShowAddBox(true);
-            }}
-            style={[
-              styles.openAddBtn,
-              {
-                backgroundColor: theme.bgSurface,
-                borderColor: theme.borderSubtle,
-              },
-            ]}
-          >
-            <Plus size={16} color={Palette.primaryPurple} strokeWidth={2.4} />
-            <Text
-              style={[styles.openAddText, { color: Palette.primaryPurple }]}
-            >
-              Add Personal Challenge or Boundary
-            </Text>
-          </Pressable>
-        )}
+            Add Personal Challenge or Boundary
+          </Text>
+        </Pressable>
       </ScrollView>
+      {showAddBox && (
+        <AddChallenge
+          kind={filter === 'detox' ? 'detox' : 'daily'}
+          days={milestoneDays}
+          onClose={() => setShowAddBox(false)}
+        />
+      )}
     </SafeAreaView>
+  );
+}
+
+const KINDS = [
+  { key: 'daily', label: 'Routine', hint: 'Something to do each day', example: 'e.g. Read for 15 minutes before sleep' },
+  { key: 'detox', label: 'Boundary', hint: 'Something to stay away from', example: 'e.g. No phone in the bathroom' },
+] as const;
+const LENGTHS = [7, 14, 30];
+
+/** Adds a challenge of someone's own. */
+function AddChallenge({ kind: initialKind, days, onClose }: {
+  kind: HabitItem['category'];
+  days: number;
+  onClose: () => void;
+}) {
+  const { theme } = useResolveTheme();
+  const [kind, setKind] = useState(initialKind);
+  const [title, setTitle] = useState('');
+  const [length, setLength] = useState(LENGTHS.includes(days) ? days : 7);
+  const [saving, setSaving] = useState(false);
+
+  const chosen = KINDS.find((item) => item.key === kind)!;
+  const ready = title.trim().length >= 3 && !saving;
+
+  const save = async () => {
+    if (!ready) return;
+    setSaving(true);
+    try {
+      const added: HabitItem = {
+        id: `custom-${Date.now()}`,
+        category: kind,
+        title: title.trim(),
+        desc: kind === 'detox' ? 'A boundary you set yourself' : 'A routine you set yourself',
+        progressDays: 0,
+        targetDays: length,
+        doneToday: false,
+      };
+      await VaultService.saveState((current) => ({ habits: [added, ...current.habits] }));
+      void VaultService.triggerSuccessHaptic();
+      onClose();
+    } catch {
+      Dialog.alert('Not saved', 'Your challenge could not be saved on this device. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const choice = (selected: boolean) => [
+    styles.sheetChoice,
+    {
+      backgroundColor: selected ? Palette.primaryPurpleSoft : theme.bgSurface,
+      borderColor: selected ? Palette.primaryPurple : theme.borderSubtle,
+    },
+  ];
+
+  return (
+    <Sheet visible title="New challenge" description="Small and clear works best. You check it off each day you keep it." onClose={onClose}>
+      <View accessibilityRole="radiogroup" style={styles.sheetRow}>
+        {KINDS.map((item) => {
+          const selected = kind === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              onPress={() => {
+                VaultService.triggerLightHaptic();
+                setKind(item.key);
+              }}
+              style={[choice(selected), styles.sheetKind]}
+            >
+              <Text style={[styles.sheetKindTitle, { color: selected ? Palette.primaryPurple : theme.textPrimary }]}>{item.label}</Text>
+              <Text style={[styles.sheetKindHint, { color: theme.textSecondary }]}>{item.hint}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <TextInput
+        value={title}
+        onChangeText={setTitle}
+        placeholder={chosen.example}
+        placeholderTextColor={theme.textMuted}
+        accessibilityLabel={`Your ${chosen.label.toLowerCase()}`}
+        maxLength={70}
+        returnKeyType="done"
+        onSubmitEditing={() => void save()}
+        style={[styles.addInput, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
+      />
+      <Text style={[styles.sheetLabel, { color: theme.textSecondary }]}>How many days?</Text>
+      <View accessibilityRole="radiogroup" style={styles.sheetRow}>
+        {LENGTHS.map((value) => {
+          const selected = length === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              accessibilityLabel={`${value} days`}
+              onPress={() => {
+                VaultService.triggerLightHaptic();
+                setLength(value);
+              }}
+              style={[choice(selected), styles.sheetDays]}
+            >
+              <Text style={[styles.sheetKindTitle, { color: selected ? Palette.primaryPurple : theme.textPrimary }]}>{value} days</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        disabled={!ready}
+        onPress={() => void save()}
+        style={[styles.sheetPrimary, { opacity: ready ? 1 : 0.5 }]}
+      >
+        <Plus size={17} color="#FFFFFF" strokeWidth={2.4} />
+        <Text style={styles.sheetPrimaryText}>{saving ? 'Adding…' : `Add ${chosen.label.toLowerCase()}`}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={onClose} style={styles.sheetCancel}>
+        <Text style={[styles.sheetCancelText, { color: theme.textSecondary }]}>Cancel</Text>
+      </Pressable>
+    </Sheet>
   );
 }
 
@@ -824,51 +872,22 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
   },
-  addBoxCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-    gap: 12,
-  },
-  addBoxTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-  },
   addInput: {
-    height: 44,
+    height: 50,
     borderRadius: 11,
     borderWidth: 1,
     paddingHorizontal: 14,
     fontSize: 16,
   },
-  addActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  cancelBtn: {
-    flex: 1,
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  saveBtn: {
-    flex: 1.5,
-    height: 40,
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  saveBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+  sheetRow: { flexDirection: 'row', gap: 10 },
+  sheetChoice: { borderRadius: 14, borderWidth: 1 },
+  sheetKind: { flex: 1, padding: 14, gap: 4 },
+  sheetKindTitle: { fontSize: 15, fontWeight: '700' },
+  sheetKindHint: { fontSize: 13, lineHeight: 18 },
+  sheetDays: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  sheetLabel: { fontSize: 14, fontWeight: '600', marginBottom: -4 },
+  sheetPrimary: { minHeight: 52, marginTop: 4, borderRadius: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.primaryPurple },
+  sheetPrimaryText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  sheetCancel: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  sheetCancelText: { fontSize: 15, fontWeight: '600' },
 });

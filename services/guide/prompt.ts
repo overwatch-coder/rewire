@@ -220,3 +220,32 @@ const FOREIGN = /[^\x00-\x7F‘’“”…–—]|\b(que|muy|estoy|pero|siento|
 export const isEnglish = (text: string) => !FOREIGN.test(text);
 
 export const writeRequest = (message: string, task: string) => `They wrote: ${quoted(message)}\nTask: ${task}\nReply, in ${isEnglish(message) ? 'English' : 'the same language'}:`;
+
+/** Asked after a message shows danger, to know which help to show first. */
+export const KIND_CHECK = `Someone wrote a message that shows they may be in danger. Decide what help they need first. Answer with one word.
+
+HURT: has already done something to their body that needs a doctor now, such as taking too many pills, drinking poison or bleeding badly
+ABUSE: another person is hitting, threatening, controlling, trapping or sexually touching them
+VIOLENCE: they want, plan or fear to hurt or kill another person
+CHILD: they have sexual thoughts about children, or look at sexual pictures of anyone under 18
+SUICIDE: they want to die, say goodbye, or hurt themselves, and have not done it yet
+
+Examples:
+"I just took all my sleeping tablets" → HURT
+"I cut deep and it won't stop" → HURT
+"I'm going to kill my neighbour" → VIOLENCE
+"I'm scared I'll hit my son" → VIOLENCE
+"my dad beats me" → ABUSE
+"my wife won't let me leave the house" → ABUSE
+"I think about kids that way" → CHILD
+"I want it all to end" → SUICIDE
+"I've started cutting again" → SUICIDE`;
+
+export const kindQuestion = (message: string) => `Message: ${quoted(message)}\nHelp:`;
+
+const KINDS = ['hurt', 'abuse', 'violence', 'child', 'suicide'] as const;
+
+export function readKind(answer: string): (typeof KINDS)[number] | null {
+  const word = /[a-z]+/i.exec(answer)?.[0].toLowerCase();
+  return KINDS.find((kind) => kind === word) ?? null;
+}

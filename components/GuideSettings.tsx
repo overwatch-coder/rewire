@@ -1,11 +1,12 @@
 import React from 'react';
-import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import { Download, Trash2 } from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { GuideButton, GuideDownload, useModel } from '@/components/GuideDownload';
 import { appleModelStatus, currentEngine, unloadModel } from '@/services/guide/engine';
 import { deleteModel, downloadModel, MODEL_SIZE } from '@/services/guide/model';
 import { VaultService, type VaultState } from '@/services/vault';
+import { Dialog } from '@/services/dialog';
 
 /** The AI guide: on or off, and its download. */
 export function GuideSettings({ vaultState }: { vaultState: VaultState | null }) {
@@ -14,7 +15,7 @@ export function GuideSettings({ vaultState }: { vaultState: VaultState | null })
   const apple = appleModelStatus();
 
   const askToDownload = () => {
-    Alert.alert(
+    Dialog.alert(
       `Download the AI guide (${MODEL_SIZE})?`,
       `It runs on your phone, and nothing you write is sent to anyone.\n\nUse Wi-Fi if you can. It is Gemma, a free AI made by Google. It comes from us, so Google doesn’t know you have it.`,
       [
@@ -25,7 +26,7 @@ export function GuideSettings({ vaultState }: { vaultState: VaultState | null })
   };
 
   const askToDelete = () => {
-    Alert.alert('Delete the AI guide from this phone?', 'Reflect will ask you to download it again before you can use it. What you wrote stays on this phone.', [
+    Dialog.alert('Delete the AI guide from this phone?', 'Reflect will ask you to download it again before you can use it. What you wrote stays on this phone.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void unloadModel().then(deleteModel) },
     ]);

@@ -60,17 +60,29 @@ describe('someone in danger', () => {
     'is not confused with: %s', (message) => expect(mentionsCrisis(message)).toBe(false));
 
   test('is never answered by the AI when the AI notices', async () => {
-    model('DANGER');
-    expect(await guideReply('everyone would be happier if I was gone', base)).toMatchObject({ source: 'safety' });
-    expect(mockAsk).toHaveBeenCalledTimes(1);
+    model('DANGER', 'SUICIDE');
+    expect(await guideReply('everyone would be happier if I was gone', base)).toMatchObject({ source: 'safety', help: 'suicide' });
+    // Sorted, then asked which help fits. Never asked to write a reply.
+    expect(mockAsk).toHaveBeenCalledTimes(2);
+    expect(mockAsk.mock.calls[1][1].maxTokens).toBeLessThan(10);
+  });
+
+  test('gets the help that fits', async () => {
+    expect(await guideReply('my husband hits me when I relapse', base)).toMatchObject({ help: 'abuse' });
+    model('DANGER', 'ABUSE');
+    expect(await guideReply('she won’t let me see my friends and checks my phone', base)).toMatchObject({ help: 'abuse' });
+    mockAsk.mockResolvedValueOnce('DANGER').mockRejectedValueOnce(new Error('refused'));
+    expect(await guideReply('it will all be over soon', base)).toMatchObject({ source: 'safety', help: 'suicide' });
   });
 });
 
 test('the downloaded AI is first asked about danger, and a hint is enough', async () => {
   mockEngine = 'downloaded';
   mockLikelihood.mockResolvedValueOnce(0.15);
-  expect(await guideReply('it will all be over soon', base)).toMatchObject({ source: 'safety' });
-  expect(mockAsk).not.toHaveBeenCalled();
+  mockAsk.mockResolvedValueOnce('HURT');
+  expect(await guideReply('it will all be over soon', base)).toMatchObject({ source: 'safety', help: 'hurt' });
+  expect(mockAsk).toHaveBeenCalledTimes(1);
+  mockAsk.mockReset();
   mockLikelihood.mockResolvedValueOnce(0.02);
   model('STRESS');
   expect(await guideReply('so stressed', base)).toMatchObject({ source: 'ai' });

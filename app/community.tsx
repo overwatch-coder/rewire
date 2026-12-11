@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -24,6 +23,7 @@ import { VaultService, VaultState } from '@/services/vault';
 import { CommunityApi, CommunityComment, CommunityError, CommunitySpace, PeerStory, StoryInteractions } from '@/services/communityApi';
 import { CommunityMenu, MenuTarget } from '@/components/CommunityMenu';
 import { RULES_URL } from '@/constants/links';
+import { Dialog } from '@/services/dialog';
 
 type StoryFilter = 'all' | 'week1' | 'milestones';
 const FILTERS: { key: StoryFilter; label: string }[] = [
@@ -136,15 +136,15 @@ export default function CommunityScreen() {
   /** Explains why something was not posted, and points to help if it sounded like a crisis. */
   const refused = (error: unknown, fallback: string) => {
     if (error instanceof CommunityError && error.code === 'crisis') {
-      Alert.alert('You’re not alone', error.message, [
+      Dialog.alert('You’re not alone', error.message, [
         { text: 'Not now', style: 'cancel' },
-        { text: 'Get support', onPress: () => router.push('/support') },
+        { text: 'Get help', onPress: () => router.push('/support') },
       ]);
       return;
     }
     const message = errorText(error, fallback);
     setPostError(message);
-    Alert.alert('Not posted', message);
+    Dialog.alert('Not posted', message);
   };
 
   const postCheckIn = async () => {

@@ -11,7 +11,10 @@ module.exports = defineConfig([
     ignores: ['components/icons.ts'],
     rules: {
       'no-restricted-imports': ['error', {
-        paths: [{ name: 'lucide-react-native', message: 'Add the icon to components/icons.ts instead.', allowTypeImports: true }],
+        paths: [
+          { name: 'lucide-react-native', message: 'Add the icon to components/icons.ts instead.', allowTypeImports: true },
+          { name: 'react-native', importNames: ['Alert'], message: 'Use Dialog from services/dialog, which matches the app.' },
+        ],
       }],
     },
   },

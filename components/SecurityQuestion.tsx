@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check } from '@/components/icons';
 import { PinPad } from '@/components/PinPad';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { answerProblem, isPredictablePin, LockService } from '@/services/lock';
 import { VaultService } from '@/services/vault';
+import { Dialog } from '@/services/dialog';
 
 // Chosen so that a partner or parent is unlikely to know the answer.
 const QUESTIONS = [
@@ -232,7 +233,7 @@ export function ForgotPasscode({ onBack, onStartAgain }: { onBack: () => void; o
     LockService.unlock();
     // The old pattern was dropped, so it can no longer be the way in.
     VaultService.saveState((state) => (state.lockMethod === 'pattern' ? { lockMethod: 'pin' } : {})).catch(() => {});
-    Alert.alert(
+    Dialog.alert(
       'Passcode changed',
       eraseWasPending
         ? 'You are back in, with all your data. The erase someone asked for has been cancelled.'

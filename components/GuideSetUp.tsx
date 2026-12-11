@@ -39,7 +39,7 @@ export function GuideSetUp() {
         The AI is Gemma, a free one made by Google. You get it from us, so Google doesn’t know you have it.
       </Text>
       <View style={styles.support}>
-        <GuideButton label="Need help now? Get support" icon={LifeBuoy} onPress={() => router.push('/support')} wide />
+        <GuideButton label="Need help now? Get help" icon={LifeBuoy} onPress={() => router.push('/support')} wide />
       </View>
     </View>
   );

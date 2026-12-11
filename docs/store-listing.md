@@ -48,7 +48,7 @@ Google Play first; there is no Apple Developer account yet.
 > **You’re not the only one**
 > Read and share short anonymous check-ins, or join a live audio space. Posts disappear after 7 days. You can report or block anyone.
 >
-> Rewire is for people aged 18 or over. It is a self-help tool, not medical care or therapy. If you are in crisis, the app links to free helplines in your country.
+> Rewire is for people aged 18 or over. It is a self-help tool, not medical care or therapy. If you are in crisis, Get help lets you call a helpline, your emergency number or someone you trust in one tap. Rewire never calls anyone by itself.
 
 ## Google Play forms
 
@@ -60,7 +60,7 @@ Google Play first; there is no Apple Developer account yet.
 | App access | Some features are behind a lock the reviewer sets themselves. No login. See review notes. |
 | Health apps declaration | Yes. Mental and behavioural health / self-help. Not a medical device. |
 | User-generated content | Yes: public text posts, comments, live audio. In-app reporting, blocking and removal exist. |
-| AI-generated content | Yes: short text replies in Reflect, made on the phone. Every AI reply has a Report button. People in danger are sent to crisis support instead of the AI. |
+| AI-generated content | Yes: short text replies in Reflect, made on the phone. Every AI reply has a Report button. People in danger get a safe reply and the Get help screen instead of the AI. |
 | Foreground services | Microphone and media playback: keep a live audio space going while the phone is locked or another app is open. Play asks for a short video of this. |
 
 **Content rating questionnaire:** category *Utility / social*. Users interact: yes. Users can share voice and text: yes. Moderated and reportable: yes. References to sexual addiction in a recovery context: yes. No sexual images or violence.
@@ -90,7 +90,7 @@ Encrypted in transit: yes. People can ask for deletion: yes, in the app under Se
 >
 > **Audio spaces:** live, not recorded. Hosts can mute and remove people or close the space. Spaces close after 24 hours.
 >
-> **AI replies:** Reflect tab. They are made on the phone by Apple Intelligence or, on other phones, by Gemma 4 E2B (an open model, 1.7 GB) that the Reflect tab asks to download first. Nothing typed there is sent anywhere. Each AI reply has a Report button. Messages about self-harm get crisis support, not AI.
+> **AI replies:** Reflect tab. They are made on the phone by Apple Intelligence or, on other phones, by Gemma 4 E2B (an open model, 1.7 GB) that the Reflect tab asks to download first. Nothing typed there is sent anywhere. Each AI reply has a Report button. Messages about self-harm or danger open the Get help screen, not AI.
 >
 > **Alternate icons:** the person can choose a different icon in Settings, for privacy on a shared phone. It is off by default, described in the listing, and the app works the same either way.
 >

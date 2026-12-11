@@ -3,6 +3,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { LockService } from './lock';
 import { rollOverHabits, toDateKey } from './habits';
+import type { Contact, HelpKind } from './help';
 
 export interface HabitItem {
   id: string;
@@ -23,6 +24,8 @@ export interface JournalMessage {
   source?: 'ai' | 'written' | 'safety';
   /** What the guide suggested doing, so it does not repeat itself. */
   idea?: string;
+  /** For a safety reply: which help to show first. */
+  help?: HelpKind;
 }
 
 export interface SlipLogEntry {
@@ -88,6 +91,10 @@ export interface VaultState {
   journalMessages: JournalMessage[];
   /** Whether the guide may use an AI model on this phone. */
   aiGuide: boolean;
+  /** People to call or text from the help screen. Never contacted by the app. */
+  contacts: Contact[];
+  /** Chosen on the help screen. Otherwise it is worked out from the phone's time zone. */
+  helpCountry?: string;
 }
 
 const DEFAULT_HABITS: HabitItem[] = [
@@ -167,6 +174,7 @@ const DEFAULT_STATE: VaultState = {
   habitsDate: '',
   journalMessages: DEFAULT_JOURNAL,
   aiGuide: true,
+  contacts: [],
 };
 
 const STORAGE_KEY = 'rewire_ondevice_vault_v4';
@@ -313,6 +321,9 @@ export const VaultService = {
         moodByDay: saved.moodByDay ?? {},
         urgeTimes: Array.isArray(saved.urgeTimes) ? saved.urgeTimes.filter(Number.isFinite) : [],
         aiGuide: saved.aiGuide !== false,
+        contacts: Array.isArray(saved.contacts)
+          ? saved.contacts.filter((contact: Contact) => typeof contact?.name === 'string' && typeof contact?.phone === 'string').slice(0, 3)
+          : [],
         hapticsEnabled: saved.hapticsEnabled === true,
         gameContentHistory: {
           recentWords: stringList(saved.gameContentHistory?.recentWords).slice(-20),

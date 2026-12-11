@@ -7,6 +7,7 @@ import { AppState, KeyboardAvoidingView, LogBox, Platform, StyleSheet } from 're
 import 'react-native-reanimated';
 
 import { ResolveThemeProvider, useResolveTheme } from '@/constants/Theme';
+import { DialogHost } from '@/components/DialogHost';
 import { VaultUnavailable } from '@/components/VaultUnavailable';
 import { useAppStatus } from '@/services/appStatus';
 import { LockService } from '@/services/lock';
@@ -163,6 +164,7 @@ function RootLayoutNav() {
         <Stack.Screen name="support" />
       </Stack>
       </KeyboardAvoidingView>
+      <DialogHost />
     </ThemeProvider>
   );
 }

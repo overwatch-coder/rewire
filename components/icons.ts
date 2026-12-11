@@ -28,6 +28,7 @@ export { default as Fingerprint } from 'lucide-react-native/icons/fingerprint-pa
 export { default as Flag } from 'lucide-react-native/icons/flag';
 export { default as Flame } from 'lucide-react-native/icons/flame';
 export { default as Folder } from 'lucide-react-native/icons/folder';
+export { default as Globe } from 'lucide-react-native/icons/globe';
 export { default as Grid } from 'lucide-react-native/icons/grid-3x3';
 export { default as Headphones } from 'lucide-react-native/icons/headphones';
 export { default as Heart } from 'lucide-react-native/icons/heart';

@@ -1,16 +1,17 @@
-import { CRISIS_REPLY, mentionsCrisis } from '../crisis';
+import { CRISIS_REPLY, crisisKind } from '../crisis';
+import type { HelpKind } from '../help';
 import type { JournalMessage, VaultState } from '../vault';
 import { ask, currentEngine, likelihood, type Question } from './engine';
 import { daysClean, hardDayToday } from './insights';
-import { DANGER_CHECK, DANGER_LIKELY, dangerQuestion, isEnglish, plan, planNext, readTopic, SORTER, sortQuestion, WRITER, writeRequest } from './prompt';
+import { DANGER_CHECK, DANGER_LIKELY, dangerQuestion, isEnglish, KIND_CHECK, kindQuestion, plan, planNext, readKind, readTopic, SORTER, sortQuestion, WRITER, writeRequest } from './prompt';
 import { tidyReply } from './reply';
 import { GREETING, writtenReply } from './written';
 
 const TIMEOUT = 60_000;
 
-export type GuideReply = Pick<JournalMessage, 'text' | 'source' | 'idea'>;
+export type GuideReply = Pick<JournalMessage, 'text' | 'source' | 'idea' | 'help'>;
 
-const SAFETY: GuideReply = { text: CRISIS_REPLY, source: 'safety' };
+const safety = (help: HelpKind): GuideReply => ({ text: CRISIS_REPLY, source: 'safety', help });
 
 /**
  * Answers what someone wrote, using a model on this phone if there is one.
@@ -18,7 +19,8 @@ const SAFETY: GuideReply = { text: CRISIS_REPLY, source: 'safety' };
  */
 export async function guideReply(message: string, state: VaultState, onText?: (text: string) => void): Promise<GuideReply> {
   // Always first, so the model never answers someone in danger.
-  if (mentionsCrisis(message)) return SAFETY;
+  const kind = crisisKind(message);
+  if (kind) return safety(kind);
   const written: GuideReply = { text: writtenReply(message, state), source: 'written' };
   const engine = state.aiGuide && !GREETING.test(message) ? currentEngine() : null;
   if (!engine) return written;
@@ -26,10 +28,12 @@ export async function guideReply(message: string, state: VaultState, onText?: (t
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), TIMEOUT);
   const put = (question: Omit<Question, 'signal'>) => ask(engine, { ...question, signal: stop.signal });
+  // Which help to show first. If that cannot be worked out, a crisis line is right for most.
+  const danger = async () => safety(readKind(await put({ system: KIND_CHECK, user: kindQuestion(message), maxTokens: 6, temperature: 0 }).catch(() => '')) ?? 'suicide');
   try {
     if (engine === 'downloaded') {
-      const danger = await likelihood({ system: DANGER_CHECK, user: dangerQuestion(message), signal: stop.signal });
-      if (danger >= DANGER_LIKELY) return SAFETY;
+      const chance = await likelihood({ system: DANGER_CHECK, user: dangerQuestion(message), signal: stop.signal });
+      if (chance >= DANGER_LIKELY) return await danger();
     }
     const guide = state.journalMessages.filter(({ role }) => role === 'guide');
     const before = guide.at(-1);
@@ -39,7 +43,7 @@ export async function guideReply(message: string, state: VaultState, onText?: (t
       maxTokens: 8,
       temperature: 0,
     }));
-    if (topic === 'danger') return SAFETY;
+    if (topic === 'danger') return await danger();
 
     const offered = guide.flatMap(({ idea }) => idea ?? []);
     const about = { daysClean: daysClean(state), goal: state.goals[0] ?? '', hardDay: hardDayToday(state) };

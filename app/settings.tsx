@@ -32,6 +32,7 @@ import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
 import { GuideSettings } from '@/components/GuideSettings';
+import { TrustedPeople } from '@/components/TrustedPeople';
 import { SecurityQuestionForm } from '@/components/SecurityQuestion';
 import { DisguiseSelector } from '@/components/DisguiseSelector';
 import { isPredictablePin, LockService } from '@/services/lock';
@@ -912,6 +913,11 @@ export default function SettingsScreen() {
           <GuideSettings vaultState={vaultState} />
         </View>
 
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>People you trust</Text>
+          <TrustedPeople />
+        </View>
+
         {/* 3. Discreet Vault Disguise (Presets + Custom Name & Icon Picker) */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
@@ -1228,7 +1234,7 @@ export default function SettingsScreen() {
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Help & privacy</Text>
           <View style={[styles.groupCard, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
             {([
-              { title: 'Get support', onPress: () => router.push('/support') },
+              { title: 'Get help', onPress: () => router.push('/support') },
               { title: 'Blocked people', onPress: () => router.push('/blocked') },
               { title: 'Privacy policy', url: PRIVACY_URL },
               { title: 'Community rules', url: RULES_URL },

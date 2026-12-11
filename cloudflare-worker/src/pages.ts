@@ -8,6 +8,8 @@ const PRIVACY = `
 <h2>What stays on your device</h2>
 <p>Your streak, goals, triggers, habits, mood, slips, reflections, settings and lock are stored only on your device, in its secure storage. We cannot see them. Your passcode, pattern and the answer to your security question are stored only as a scrambled hash, so nobody can read them back. Fingerprint and face checks are done by your phone; Rewire never receives that data.</p>
 <p>When you first open Rewire we ask for your birth month and year to confirm you are 18 or over. Only the answer is saved, on your device.</p>
+<h2>Emergency help</h2>
+<p>The Get help screen shows helplines and emergency numbers for your country, which Rewire works out from your phone’s time zone. It never uses your location. The names and numbers of people you trust are kept only on your device. Rewire never calls or texts anyone by itself: tapping a button opens your phone’s own call or messages app with the number ready, and you choose whether to send.</p>
 <h2>The AI guide</h2>
 <p>The AI guide in Reflect runs on your phone. What you write to it, what it replies and the history it looks at never leave your phone. On iPhones that have it, Rewire uses Apple’s on-device model. On other phones, Reflect needs a free model called Gemma, which you can choose to download from our storage at Cloudflare. Like any website, it sees your IP address, but nothing you write. You can delete it at any time in Settings.</p>
 <p>If you choose to report a reply, the words of that reply, and the reason you pick, are sent to us without your ID. We keep them for up to 90 days to improve the guide. What you wrote is not sent.</p>
