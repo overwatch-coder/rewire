@@ -341,6 +341,7 @@ describe('audio spaces', () => {
       if (method === 'POST' && path.endsWith('/participants')) {
         return Response.json({ success: true, data: { id: `p-${calls.length}`, token: 'join-token' } });
       }
+      if (method === 'POST' && path.endsWith('/token')) return Response.json({ success: true, data: { token: 'fresh-token' } });
       return Response.json({ success: true, data: {} });
     });
   });
@@ -359,6 +360,33 @@ describe('audio spaces', () => {
     expect(sent).not.toContain(await hashOf(guest));
     expect(sent).not.toContain(guest);
     expect(JSON.stringify(created)).not.toContain('meeting-1');
+  });
+
+  test('coming back keeps the same identity, so earlier messages stay yours', async () => {
+    const [host, guest] = [person(), person()];
+    const { id } = await create(host);
+    const first = await join(guest, id);
+    const pid = latestParticipant();
+    expect(first.body.own).toEqual([pid]);
+    expect((await call('GET', `${C}/spaces/${id}`, { as: guest })).body.own).toEqual([pid]);
+    expect((await call('GET', `${C}/spaces/${id}`, { as: host })).body.own).toEqual([]);
+
+    const again = await join(guest, id);
+    expect(again.body).toMatchObject({ token: 'fresh-token', own: [pid] });
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: `/meetings/meeting-1/participants/${pid}/token` });
+    expect(calls.filter(({ method, path }) => method === 'POST' && path.endsWith('/participants'))).toHaveLength(1);
+  });
+
+  test('if the old pass cannot be renewed, a new one is made and both count as yours', async () => {
+    const guest = person();
+    const { id } = await create(person());
+    await join(guest, id);
+    const old = latestParticipant();
+    vi.mocked(fetch).mockImplementationOnce(async () => Response.json({ success: false }, { status: 404 }));
+    const again = await join(guest, id);
+    expect(again.status).toBe(200);
+    expect(again.body.own).toHaveLength(2);
+    expect(again.body.own).toContain(old);
   });
 
   test('people who blocked each other are hidden from each other in a room', async () => {

@@ -3,7 +3,7 @@ import { errorResponse, HttpError, json, plainText, preflight, readBody } from '
 import { judge, type Category } from './judge';
 import { MESSAGES, moderate } from './moderation';
 import { policyPage } from './pages';
-import { addParticipant, createMeeting, muteParticipant, roomsConfigured } from './rooms';
+import { addParticipant, createMeeting, muteParticipant, refreshParticipant, roomsConfigured } from './rooms';
 import { guestHandle, REPORT_REASONS, type CommunityStore, type ModeratorAction, type ReportReason, type Result, type Screening, type TargetType } from './store';
 
 export { StoryInteractions } from './legacy';
@@ -268,10 +268,13 @@ async function spaces(
     await limit(request, env.COMMUNITY_JOIN_LIMITER);
     const { meetingId, title, host } = unwrap(await store.canJoin(viewer, id));
     const guest = guestHandle(viewer);
-    const participant = await addParticipant(env, meetingId, guest);
+    // Coming back keeps the same identity in the room, so earlier messages stay theirs.
+    const [earlier] = await store.ownParticipants(id, viewer);
+    const participant = (earlier ? await refreshParticipant(env, meetingId, earlier) : null)
+      ?? await addParticipant(env, meetingId, guest);
     if (!participant) throw new HttpError(502, 'Could not join this space. Please try again.');
     await store.addParticipant(id, viewer, participant.id);
-    return json({ token: participant.token, title, guest, host });
+    return json({ token: participant.token, title, guest, host, own: await store.ownParticipants(id, viewer) });
   }
 
   if (sub === 'participants' && (action === 'mute' || action === 'kick') && at('POST', 4)) {

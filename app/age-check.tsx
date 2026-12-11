@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { PRIVACY_URL, RULES_URL, TERMS_URL } from '@/constants/links';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { confirmAndEraseEverything } from '@/services/eraseData';
 import { isAdult, isPlausibleBirth } from '@/services/age';
@@ -128,11 +127,11 @@ export default function AgeCheckScreen() {
           </Pressable>
           <Text style={[styles.legal, { color: theme.textMuted }]}>
             By continuing you agree to the{' '}
-            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(TERMS_URL)}>Terms</Text>
+            <Text accessibilityRole="link" style={styles.link} onPress={() => router.push('/terms')}>Terms</Text>
             {' '}and{' '}
-            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(RULES_URL)}>Community rules</Text>
+            <Text accessibilityRole="link" style={styles.link} onPress={() => router.push('/rules')}>Community rules</Text>
             , and have read the{' '}
-            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(PRIVACY_URL)}>Privacy policy</Text>.
+            <Text accessibilityRole="link" style={styles.link} onPress={() => router.push('/privacy')}>Privacy policy</Text>.
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
