@@ -201,7 +201,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
 
   // Going back while in the room asks first, like the back button does.
   // Locking never waits for an answer: the room is left at once.
-  usePreventRemove(joined, ({ repeat }) => {
+  const allowLeaving = usePreventRemove(joined, ({ repeat }) => {
     pendingExit.current = repeat;
     if (LockService.isUnlocked()) setLeaveConfirmationOpen(true);
     else void leaveRoom();
@@ -210,8 +210,10 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     if (joined || !pendingExit.current) return;
     const exit = pendingExit.current;
     pendingExit.current = null;
+    // The check may not have switched off yet, so switch it off before going.
+    allowLeaving();
     exit();
-  }, [joined]);
+  }, [joined, allowLeaving]);
   const stay = () => {
     pendingExit.current = null;
     setLeaveConfirmationOpen(false);
