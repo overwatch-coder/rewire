@@ -18,7 +18,7 @@ import {
   Zap,
   Smartphone,
   Flame,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,

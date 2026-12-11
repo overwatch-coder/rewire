@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Download, Pause, Trash2 } from 'lucide-react-native';
+import { Download, Pause, Trash2 } from '@/components/icons';
 import { useKeepAwake } from 'expo-keep-awake';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { deleteModel, downloadModel, modelState, pauseDownload, subscribeModel } from '@/services/guide/model';

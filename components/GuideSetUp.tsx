@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Download, LifeBuoy, Sparkles } from 'lucide-react-native';
+import { Download, LifeBuoy, Sparkles } from '@/components/icons';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { GuideButton, GuideDownload, useModel } from '@/components/GuideDownload';

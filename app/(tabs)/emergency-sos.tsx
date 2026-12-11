@@ -27,7 +27,7 @@ import {
   Shuffle,
   LifeBuoy,
   MessageCircle,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,

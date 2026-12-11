@@ -11,17 +11,22 @@ module.exports = ({ config }) => {
         '-dontwarn org.chromium.build.BuildHooksAndroid',
         '-keep class com.rnllama.** { *; }',
       ].join('\n'),
-      // llama.rn ships itself seven times, tuned for different chips. These three
-      // cover every phone with enough memory, and save over 100 MB.
+      // llama.rn ships itself seven times, tuned for different chips. These two run
+      // on every 64-bit phone, and leaving the rest out saves over 100 MB.
       packagingOptions: {
         exclude: [
-          ...['v8', 'v8_2', 'v8_2_i8mm', 'v8_2_dotprod_i8mm_hexagon_opencl'].flatMap((variant) => [
+          ...['v8', 'v8_2', 'v8_2_i8mm', 'v8_2_dotprod_i8mm', 'v8_2_dotprod_i8mm_hexagon_opencl'].flatMap((variant) => [
             `**/librnllama_${variant}.so`,
             `**/librnllama_jni_${variant}.so`,
           ]),
           '**/libggml-htp-*.so',
         ],
       },
+      enableMinifyInReleaseBuilds: true,
+      enableShrinkResourcesInReleaseBuilds: true,
+      // Compresses the APK we share, which halves the download. Google Play
+      // compresses its own downloads, and this would make the app bigger once installed.
+      useLegacyPackaging: process.env.EAS_BUILD_PROFILE !== 'production',
       ...(buildArchs?.length ? { buildArchs } : {}),
     },
   };

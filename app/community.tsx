@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Heart, Headphones, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import { Heart, Headphones, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldCheck, Users, Zap } from '@/components/icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';

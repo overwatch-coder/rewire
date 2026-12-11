@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, ExternalLink, MessageCircle, Phone } from 'lucide-react-native';
+import { ArrowLeft, ExternalLink, MessageCircle, Phone } from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 
 const HELPLINES: { place: string; name: string; tel: string; display: string; sms?: string }[] = [

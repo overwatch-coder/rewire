@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
-import { Download, Trash2 } from 'lucide-react-native';
+import { Download, Trash2 } from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { GuideButton, GuideDownload, useModel } from '@/components/GuideDownload';
 import { appleModelStatus, currentEngine, unloadModel } from '@/services/guide/engine';

@@ -11,7 +11,7 @@ import {
   Sparkles,
   Target,
   CheckCircle2,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import Animated, {
   useSharedValue,
   useAnimatedProps,

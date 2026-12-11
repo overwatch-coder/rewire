@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from 'lucide-react-native';
+import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from '@/components/icons';
 import type { Message } from '@cloudflare/realtimekit';
 import { useRealtimeKitClient } from '@cloudflare/realtimekit-react-native';
 import { Palette, useResolveTheme } from '@/constants/Theme';

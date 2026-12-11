@@ -27,7 +27,7 @@ import {
   Award,
   ChevronRight,
   ExternalLink,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';

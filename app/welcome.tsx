@@ -9,7 +9,7 @@ import {
   NativeScrollEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Lock, Sun, Moon } from 'lucide-react-native';
+import { Lock, Sun, Moon } from '@/components/icons';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,

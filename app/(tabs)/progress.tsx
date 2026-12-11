@@ -8,7 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, AlertCircle, RotateCcw } from 'lucide-react-native';
+import { Check, AlertCircle, RotateCcw } from '@/components/icons';
 import Animated, {
   FadeInDown,
   LinearTransition,

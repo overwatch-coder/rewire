@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check } from 'lucide-react-native';
+import { Check } from '@/components/icons';
 import { PinPad } from '@/components/PinPad';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { answerProblem, isPredictablePin, LockService } from '@/services/lock';
