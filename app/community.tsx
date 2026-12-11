@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -22,7 +21,6 @@ import { BottomDock } from '@/components/BottomDock';
 import { VaultService, VaultState } from '@/services/vault';
 import { CommunityApi, CommunityComment, CommunityError, CommunitySpace, PeerStory, StoryInteractions } from '@/services/communityApi';
 import { CommunityMenu, MenuTarget } from '@/components/CommunityMenu';
-import { RULES_URL } from '@/constants/links';
 import { Dialog } from '@/services/dialog';
 
 type StoryFilter = 'all' | 'week1' | 'milestones';
@@ -354,7 +352,7 @@ export default function CommunityScreen() {
           </View>
           <Text style={[styles.composerHint, { color: theme.textMuted }]}>
             Avoid names and identifying details.{' '}
-            <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(RULES_URL).catch(() => {})}>
+            <Text accessibilityRole="link" style={styles.link} onPress={() => router.push('/rules')}>
               Community rules
             </Text>
           </Text>

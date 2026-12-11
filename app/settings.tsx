@@ -8,7 +8,6 @@ import {
   StyleSheet,
   Platform,
   Switch,
-  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
@@ -26,7 +25,6 @@ import {
   RotateCcw,
   Award,
   ChevronRight,
-  ExternalLink,
 } from '@/components/icons';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
@@ -38,7 +36,6 @@ import { DisguiseSelector } from '@/components/DisguiseSelector';
 import { isPredictablePin, LockService } from '@/services/lock';
 import { confirmAndEraseEverything } from '@/services/eraseData';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
-import { PRIVACY_URL, RULES_URL, TERMS_URL } from '@/constants/links';
 
 const PATTERN_ROWS = [
   [1, 2, 3],
@@ -1236,20 +1233,19 @@ export default function SettingsScreen() {
             {([
               { title: 'Get help', onPress: () => router.push('/support') },
               { title: 'Blocked people', onPress: () => router.push('/blocked') },
-              { title: 'Privacy policy', url: PRIVACY_URL },
-              { title: 'Community rules', url: RULES_URL },
-              { title: 'Terms', url: TERMS_URL },
-            ] as { title: string; url?: string; onPress?: () => void }[]).map((item, index) => {
-              const Icon = item.url ? ExternalLink : ChevronRight;
+              { title: 'Privacy policy', onPress: () => router.push('/privacy') },
+              { title: 'Community rules', onPress: () => router.push('/rules') },
+              { title: 'Terms', onPress: () => router.push('/terms') },
+            ]).map((item, index) => {
               return (
                 <Pressable
                   key={item.title}
-                  accessibilityRole={item.url ? 'link' : 'button'}
-                  onPress={item.onPress ?? (() => void Linking.openURL(item.url!).catch(() => {}))}
+                  accessibilityRole="button"
+                  onPress={item.onPress}
                   style={[styles.listRow, index > 0 && { borderTopWidth: 1, borderTopColor: theme.borderSubtle }]}
                 >
                   <Text style={[styles.rowTitle, { flex: 1, color: theme.textPrimary }]}>{item.title}</Text>
-                  <Icon size={17} color={theme.textMuted} strokeWidth={2} />
+                  <ChevronRight size={17} color={theme.textMuted} strokeWidth={2} />
                 </Pressable>
               );
             })}

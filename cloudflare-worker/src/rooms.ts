@@ -46,6 +46,15 @@ export async function addParticipant(env: Env, meetingId: string, name: string):
   return data?.id && data.token ? { id: data.id, token: data.token } : null;
 }
 
+/**
+ * A new pass for someone already added to the meeting. They keep the same ID,
+ * so the messages they sent before still show as theirs.
+ */
+export async function refreshParticipant(env: Env, meetingId: string, id: string): Promise<{ id: string; token: string } | null> {
+  const { data } = await call<{ token?: string }>(env, 'POST', `${meeting(meetingId)}/participants/${encodeURIComponent(id)}/token`, {});
+  return data?.token ? { id, token: data.token } : null;
+}
+
 export async function muteParticipant(env: Env, meetingId: string, id: string): Promise<boolean> {
   return settled(await call(env, 'POST', `${meeting(meetingId)}/active-session/mute`, { participant_ids: [id] }));
 }

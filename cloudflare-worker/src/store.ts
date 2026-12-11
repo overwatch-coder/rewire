@@ -686,7 +686,16 @@ export class CommunityStore extends DurableObject<Env> {
          SELECT 1 FROM blocks b WHERE (b.blocker = ?1 AND b.blocked = p.author) OR (b.blocker = p.author AND b.blocked = ?1))`,
       viewer, id,
     ).map((row) => row.id);
-    return ok({ space: this.publicSpace(space, viewer), hidden });
+    return ok({ space: this.publicSpace(space, viewer), hidden, own: this.ownParticipants(id, viewer) });
+  }
+
+  /** The room identities this person has had in a space, newest first. */
+  ownParticipants(spaceId: string, author: string): string[] {
+    if (!author) return [];
+    return this.all<{ id: string }>(
+      "SELECT id FROM participants WHERE space_id = ? AND author = ? AND removal = '' ORDER BY created_at DESC",
+      spaceId, author,
+    ).map((row) => row.id);
   }
 
   /** Checked and counted before the paid meeting is created. */

@@ -147,11 +147,12 @@ class CommunityApiService {
   }
 
   /** `hidden` lists the people in the room that this person has blocked, or is blocked by. */
-  async getSpace(spaceId: string): Promise<{ space: CommunitySpace; hidden: string[] }> {
-    const { space, hidden = [] } = await this.requestJson<{ space: CommunitySpace; hidden?: string[] }>(
+  /** `own` lists the room identities this person has had in the space, so their messages show as theirs. */
+  async getSpace(spaceId: string): Promise<{ space: CommunitySpace; hidden: string[]; own: string[] }> {
+    const { space, hidden = [], own = [] } = await this.requestJson<{ space: CommunitySpace; hidden?: string[]; own?: string[] }>(
       `/api/community/spaces/${encodeURIComponent(spaceId)}`,
     );
-    return { space, hidden };
+    return { space, hidden, own: Array.isArray(own) ? own : [] };
   }
 
   /** Host only. */
@@ -162,12 +163,12 @@ class CommunityApiService {
     );
   }
 
-  async joinSpace(spaceId: string): Promise<{ token: string; host: boolean }> {
-    const response = await this.requestJson<{ token: string; host?: boolean }>(`/api/community/spaces/${encodeURIComponent(spaceId)}/join`, {
+  async joinSpace(spaceId: string): Promise<{ token: string; host: boolean; own: string[] }> {
+    const response = await this.requestJson<{ token: string; host?: boolean; own?: string[] }>(`/api/community/spaces/${encodeURIComponent(spaceId)}/join`, {
       method: 'POST',
     });
     if (!response.token) throw new Error('The live room returned an invalid join token.');
-    return { token: response.token, host: response.host === true };
+    return { token: response.token, host: response.host === true, own: Array.isArray(response.own) ? response.own : [] };
   }
 
   /** Loads the latest posts. Rejects when the community cannot be reached. */

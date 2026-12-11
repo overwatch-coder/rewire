@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, usePreventRemove } from 'expo-router';
 import { ArrowLeft, Headphones, LogOut, Mic, MicOff, MoreHorizontal, Send, Users, X } from '@/components/icons';
 import type { Message } from '@cloudflare/realtimekit';
 import { useRealtimeKitClient } from '@cloudflare/realtimekit-react-native';
@@ -37,6 +37,10 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
   const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
   // Blocked or reported people: their messages are hidden and their voice is off.
   const [hidden, setHidden] = useState<string[]>([]);
+  // Every room identity this person has had here. Their messages show on the right.
+  const [own, setOwn] = useState<string[]>([]);
+  // A navigation held back until the person has left the room.
+  const pendingExit = useRef<(() => void) | null>(null);
   const [error, setError] = useState('');
   const [leaveConfirmationOpen, setLeaveConfirmationOpen] = useState(false);
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
@@ -69,6 +73,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
         setTitle(result.space.title);
         setDescription(result.space.description);
         setHidden(result.hidden);
+        setOwn(result.own);
       })
       .catch((requestError) => {
         if (current) setError(requestError instanceof Error ? requestError.message : 'This space could not be loaded.');
@@ -160,8 +165,9 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     setJoining(true);
     setError('');
     try {
-      const { token, host } = await CommunityApi.joinSpace(roomId);
+      const { token, host, own: ownIds } = await CommunityApi.joinSpace(roomId);
       setIsHost(host);
+      setOwn((current) => [...new Set([...current, ...ownIds])]);
       const client = await initMeeting({ authToken: token, defaults: { audio: false, video: false } });
       if (!client) throw new Error('The live room could not be started on this device.');
       // The app may have locked while connecting. Never leave someone in a room they can't see.
@@ -193,12 +199,31 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     reset();
   };
 
+  // Going back while in the room asks first, like the back button does.
+  // Locking never waits for an answer: the room is left at once.
+  usePreventRemove(joined, ({ repeat }) => {
+    pendingExit.current = repeat;
+    if (LockService.isUnlocked()) setLeaveConfirmationOpen(true);
+    else void leaveRoom();
+  });
+  useEffect(() => {
+    if (joined || !pendingExit.current) return;
+    const exit = pendingExit.current;
+    pendingExit.current = null;
+    exit();
+  }, [joined]);
+  const stay = () => {
+    pendingExit.current = null;
+    setLeaveConfirmationOpen(false);
+  };
+
   const closeRoom = async () => {
     setClosing(true);
     try {
       await CommunityApi.deleteMine({ type: 'space', id: roomId });
+      // Go back once the room is left, so leaving is not asked about again.
+      pendingExit.current = () => { if (router.canGoBack()) router.back(); };
       await leaveRoom();
-      if (router.canGoBack()) router.back();
     } catch (closeError) {
       Dialog.alert('Could not close the space', closeError instanceof CommunityError ? closeError.message : 'Please try again.');
     } finally {
@@ -267,7 +292,9 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
     }
   }, [draft, meeting, sending]);
 
-  const isMine = (message: Message) => Boolean(meeting?.self.userId && message.userId === meeting.self.userId);
+  const isMine = (message: Message) =>
+    own.includes(message.userId) || Boolean(meeting?.self.userId && message.userId === meeting.self.userId);
+  const returning = own.length > 0;
   // Chat does not pass through our server, so the same filter also runs on arrival.
   const visibleMessages = messages
     .filter((message) => message.type === 'text')
@@ -403,26 +430,30 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
           <Text style={[styles.description, { color: theme.textSecondary }]}>{description || 'A shared place to talk, listen, and support each other.'}</Text>
           <View style={[styles.info, { backgroundColor: theme.bgSurface }]}>
             <View style={styles.infoHeading}><Users size={17} color={Palette.primaryPurple} /><Text style={[styles.infoTitle, { color: theme.textPrimary }]}>Audio and chat</Text></View>
-            <Text style={[styles.infoBody, { color: theme.textSecondary }]}>Join to read or send messages. Your microphone stays off until you choose to speak.</Text>
+            <Text style={[styles.infoBody, { color: theme.textSecondary }]}>
+              {returning
+                ? 'You’ve been in this space. Go back in to pick up the conversation. Your microphone stays off until you choose to speak.'
+                : 'Join to read or send messages. Your microphone stays off until you choose to speak.'}
+            </Text>
           </View>
           {!!error && <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>}
           <Pressable accessibilityRole="button" disabled={loadingRoom || joining || Boolean(error && !roomId)} onPress={joinRoom} style={[styles.joinButton, { opacity: loadingRoom || joining ? 0.65 : 1 }]}>
-            {joining ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.joinButtonText}>Join this space</Text>}
+            {joining ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.joinButtonText}>{returning ? 'Return to this space' : 'Join this space'}</Text>}
           </Pressable>
           <Text style={[styles.privacyNote, { color: theme.textMuted }]}>This space closes within 24 hours, and messages are deleted within 7 days.</Text>
         </View>
       )}
 
-      <Modal visible={leaveConfirmationOpen} transparent animationType="fade" onRequestClose={() => setLeaveConfirmationOpen(false)}>
+      <Modal visible={leaveConfirmationOpen} transparent animationType="fade" onRequestClose={stay}>
         <View style={styles.confirmBackdrop}>
           <View style={[styles.confirmDialog, { backgroundColor: theme.bgSurface }]}>
             <View style={styles.confirmTitleRow}>
               <Text style={[styles.confirmTitle, { color: theme.textPrimary }]}>Leave this space?</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Cancel leaving" onPress={() => setLeaveConfirmationOpen(false)} style={styles.confirmClose}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Cancel leaving" onPress={stay} style={styles.confirmClose}>
                 <X size={19} color={theme.textMuted} />
               </Pressable>
             </View>
-            <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>You’ll leave the audio room and return to its join screen. You can come back until the space closes.</Text>
+            <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>You’ll leave the audio room. You can come back until the space closes, and your messages will still be here.</Text>
             <Pressable accessibilityRole="button" onPress={() => void leaveRoom()} style={styles.confirmLeaveButton}>
               <Text style={styles.confirmLeaveLabel}>Leave room</Text>
             </Pressable>
@@ -431,7 +462,7 @@ export function CommunityRoomNative({ roomId }: { roomId: string }) {
                 <Text style={[styles.confirmCancelLabel, styles.danger]}>{closing ? 'Closing…' : 'Close space for everyone'}</Text>
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" onPress={() => setLeaveConfirmationOpen(false)} style={styles.confirmCancelButton}>
+            <Pressable accessibilityRole="button" onPress={stay} style={styles.confirmCancelButton}>
               <Text style={[styles.confirmCancelLabel, { color: theme.textSecondary }]}>Stay in room</Text>
             </Pressable>
           </View>

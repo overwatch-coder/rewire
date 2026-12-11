@@ -162,6 +162,10 @@ function RootLayoutNav() {
         </Stack.Protected>
         {/* Never guarded: anyone may need help, locked out or not. */}
         <Stack.Screen name="support" />
+        {/* Policies can be read before unlocking, e.g. from the age check. */}
+        <Stack.Screen name="privacy" />
+        <Stack.Screen name="rules" />
+        <Stack.Screen name="terms" />
       </Stack>
       </KeyboardAvoidingView>
       <DialogHost />
