@@ -1,23 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   View,
   Text,
   Pressable,
   ScrollView,
-  PanResponder,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Line } from 'react-native-svg';
 import {
   Fingerprint,
   ScanFace,
   Grid,
-  KeyRound,
   Check,
-  Delete,
-  RotateCcw,
   ArrowLeft,
 } from 'lucide-react-native';
 import Animated, {
@@ -36,60 +33,37 @@ import {
   DisguiseSelector,
   getActiveDisguiseInfo,
 } from '@/components/DisguiseSelector';
+import { PatternPad, PatternPadHandle } from '@/components/PatternPad';
+import { PinPad } from '@/components/PinPad';
 import { confirmAndEraseEverything } from '@/services/eraseData';
 import { isPredictablePin, LockService } from '@/services/lock';
 import { VaultService, LockMethod, VaultState } from '@/services/vault';
 
-// Explicit 3x3 rows so flex-wrap / border widths never clip column 3
-const PATTERN_ROWS = [
-  [1, 2, 3],
-  [4, 5, 6],
-  [7, 8, 9],
-];
-const KEYPAD_ROWS = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-];
-const GRID_SIZE = 228;
-const CELL_SIZE = GRID_SIZE / 3; // 76px per cell
+const PATTERN_MINIMUM = 4;
 
-const JUMP_NODES: Record<string, number> = {
-  '1-3': 2, '3-1': 2,
-  '4-6': 5, '6-4': 5,
-  '7-9': 8, '9-7': 8,
-  '1-7': 4, '7-1': 4,
-  '2-8': 5, '8-2': 5,
-  '3-9': 6, '9-3': 6,
-  '1-9': 5, '9-1': 5,
-  '3-7': 5, '7-3': 5,
-};
-
-function getNodeCenter(node: number) {
-  const idx = node - 1;
-  const row = Math.floor(idx / 3);
-  const col = idx % 3;
-  return {
-    x: col * CELL_SIZE + CELL_SIZE / 2,
-    y: row * CELL_SIZE + CELL_SIZE / 2,
-  };
+function warnEraseCancelled() {
+  Alert.alert(
+    'Erase cancelled',
+    'Someone asked to erase Rewire from the lock screen. Unlocking it stopped that. If it was not you, someone else has been using your phone.'
+  );
 }
 
-function getHitNode(x: number, y: number): number | null {
-  if (x < -10 || x > GRID_SIZE + 10 || y < -10 || y > GRID_SIZE + 10) return null;
-  for (let node = 1; node <= 9; node++) {
-    const center = getNodeCenter(node);
-    const dist = Math.hypot(x - center.x, y - center.y);
-    if (dist <= 34) {
-      return node;
-    }
-  }
-  return null;
+function timeUntil(time: number): string {
+  const minutes = Math.max(1, Math.ceil((time - Date.now()) / 60_000));
+  if (minutes < 60) return `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  const hours = Math.ceil(minutes / 60);
+  return `in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
+
 
 export default function VaultLockScreen() {
   const router = useRouter();
   const { theme } = useResolveTheme();
+  const { width, height } = useWindowDimensions();
+  // The pad, buttons and links share one column, so their edges line up.
+  const columnWidth = Math.min(300, width - 48);
+  const compact = height < 720;
+  const keySize = compact ? 58 : 74;
 
   const [vaultState, setVaultState] = useState<VaultState | null>(null);
   const [method, setMethod] = useState<LockMethod>('biometric');
@@ -111,21 +85,19 @@ export default function VaultLockScreen() {
 
   // Pattern state
   const [patternInput, setPatternInput] = useState<number[]>([]);
-  const patternRef = useRef<number[]>([]);
-  const [fingerPos, setFingerPos] = useState<{ x: number; y: number } | null>(null);
+  const patternPadRef = useRef<PatternPadHandle>(null);
   const [scrollEnabled, setScrollEnabled] = useState(true);
-  const canvasViewRef = useRef<React.ElementRef<typeof View>>(null);
-  const canvasLayoutRef = useRef<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }>({
-    x: 0,
-    y: 0,
-    width: GRID_SIZE,
-    height: GRID_SIZE,
-  });
+  const [failed, setFailed] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const failTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const [eraseReadyAt, setEraseReadyAt] = useState(() => LockService.eraseReadyAt());
+  useEffect(() => LockService.subscribe(() => setEraseReadyAt(LockService.eraseReadyAt())), []);
+
+  const [lockedUntil, setLockedUntil] = useState(() => LockService.lockedUntil());
+  const [now, setNow] = useState(() => Date.now());
+  const waitSeconds = Math.max(0, Math.ceil((lockedUntil - now) / 1000));
+  const waiting = waitSeconds > 0;
 
   // Derived from stored state only. A link or route param must never be able to
   // put a configured vault back into setup.
@@ -170,6 +142,14 @@ export default function VaultLockScreen() {
     return unsub;
   }, []);
 
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  useEffect(() => () => clearTimeout(failTimer.current), []);
+
   const haloStyle = useAnimatedStyle(() => ({
     transform: [{ scale: pulseScale.value }],
     opacity: pulseOpacity.value,
@@ -190,11 +170,37 @@ export default function VaultLockScreen() {
     });
   };
 
-  const showLockout = (lockedUntil: number) => {
-    const seconds = Math.ceil((lockedUntil - Date.now()) / 1000);
-    const wait = seconds > 90 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`;
+  const showLockout = (until: number) => {
+    setStatusMsg('');
+    setNow(Date.now());
+    setLockedUntil(until);
+    AccessibilityInfo.announceForAccessibility('Too many tries. Wait before trying again.');
+  };
+
+  /** Shows a wrong entry, then empties it. */
+  const reject = (message: string, clear: () => void) => {
+    setFailed(true);
     setStatusError(true);
-    setStatusMsg(`Too many attempts. Try again in ${wait}.`);
+    setStatusMsg(message);
+    void VaultService.triggerMediumHaptic();
+    AccessibilityInfo.announceForAccessibility(message);
+    clearTimeout(failTimer.current);
+    failTimer.current = setTimeout(() => {
+      clear();
+      setFailed(false);
+    }, 650);
+  };
+
+  const switchMethod = (next: LockMethod) => {
+    VaultService.triggerLightHaptic();
+    clearTimeout(failTimer.current);
+    busyRef.current = false;
+    setFailed(false);
+    setPinInput('');
+    setPatternInput([]);
+    setStatusMsg('');
+    setStatusError(false);
+    setMethod(next);
   };
 
   // 1. Biometric handler
@@ -202,7 +208,7 @@ export default function VaultLockScreen() {
     if (bioScanning || unlocked) return;
     setBioScanning(true);
     setStatusError(false);
-    setStatusMsg('Scanning Face ID / Fingerprint...');
+    setStatusMsg('Checking…');
     void VaultService.triggerMediumHaptic();
 
     const ok = await VaultService.authenticateBiometrics(
@@ -223,21 +229,23 @@ export default function VaultLockScreen() {
         }
         setUnlocked(true);
         void VaultService.triggerSuccessHaptic();
+        if (LockService.eraseReadyAt()) warnEraseCancelled();
         LockService.unlock();
       } else {
         setStatusError(true);
-        setStatusMsg('Biometric scan canceled. Try again or use PIN/Pattern.');
+        setStatusMsg(isSetupFlow ? 'That did not work. Try again or choose a pattern.' : 'That did not work. Try again or use your passcode.');
       }
     }, 420);
   };
 
   // 2. PIN handler
   const handlePinDigit = async (digit: string) => {
-    if (unlocked || busyRef.current || pinRef.current.length >= 4) return;
+    if (unlocked || waiting || busyRef.current || pinRef.current.length >= 4) return;
     void VaultService.triggerLightHaptic();
     const next = pinRef.current + digit;
     setPinInput(next);
     setStatusError(false);
+    if (isUnlockMode) setStatusMsg('');
     if (next.length < 4) return;
 
     busyRef.current = true;
@@ -252,16 +260,21 @@ export default function VaultLockScreen() {
           return;
         }
       } else {
+        const erasePending = LockService.eraseReadyAt() > 0;
         const result = await LockService.verifyPin(next);
         if (result.ok) {
+          if (erasePending) warnEraseCancelled();
           setUnlocked(true);
           busyRef.current = false;
           return;
         }
         if (result.lockedUntil > Date.now()) showLockout(result.lockedUntil);
         else {
-          setStatusError(true);
-          setStatusMsg('Incorrect passcode. Try again.');
+          reject('Wrong passcode. Try again.', () => {
+            setPinInput('');
+            busyRef.current = false;
+          });
+          return;
         }
       }
     } catch {
@@ -281,205 +294,301 @@ export default function VaultLockScreen() {
     setPinInput(pinRef.current.slice(0, -1));
   };
 
-  // 3. Fluid Pattern Swiping & Drawing System (Continuous Drag + Instant Hit + Live Rubber-Band Line)
-  const handleTouchPoint = (pageX: number, pageY: number) => {
-    if (unlocked) return;
-    const relX = pageX - canvasLayoutRef.current.x;
-    const relY = pageY - canvasLayoutRef.current.y;
-    setFingerPos({ x: relX, y: relY });
+  // 3. Pattern handlers
+  const handlePatternStart = () => {
+    clearTimeout(failTimer.current);
+    setFailed(false);
+    setStatusError(false);
+    if (statusMsg) setStatusMsg('');
+  };
 
-    const hit = getHitNode(relX, relY);
-    if (hit !== null && !patternRef.current.includes(hit)) {
-      const last = patternRef.current[patternRef.current.length - 1];
-      if (last) {
-        const jump = JUMP_NODES[`${last}-${hit}`];
-        if (jump && !patternRef.current.includes(jump)) {
-          patternRef.current.push(jump);
-        }
-      }
-      patternRef.current.push(hit);
-      const next = [...patternRef.current];
-      setPatternInput(next);
-      setStatusError(false);
-      VaultService.triggerLightHaptic();
+  const clearPattern = () => {
+    patternPadRef.current?.clear();
+    setPatternInput([]);
+  };
 
-      if (next.length >= 4) {
-        setStatusMsg(
-          isSetupFlow
-            ? `${next.length} dots connected · Tap Confirm Pattern`
-            : `${next.length} dots connected · Tap Unlock Pattern`
-        );
-      } else {
-        setStatusMsg(`Connect at least ${4 - next.length} more dot(s)`);
+  const handlePatternEnd = (nodes: number[], swiped: boolean) => {
+    setPatternInput(nodes);
+    // Setup asks for confirmation. So does tapping, which has no clear end.
+    if (isSetupFlow || !swiped) return;
+    void checkPattern(nodes);
+  };
+
+  const checkPattern = async (nodes: number[]) => {
+    if (busyRef.current) return;
+    if (nodes.length < PATTERN_MINIMUM) {
+      reject(`Connect at least ${PATTERN_MINIMUM} dots.`, clearPattern);
+      return;
+    }
+    busyRef.current = true;
+    setChecking(true);
+    try {
+      const erasePending = LockService.eraseReadyAt() > 0;
+      const result = await LockService.verifyPattern(nodes);
+      if (result.ok) {
+        if (erasePending) warnEraseCancelled();
+        setUnlocked(true);
+        return;
       }
+      if (result.lockedUntil > Date.now()) {
+        showLockout(result.lockedUntil);
+        clearPattern();
+      } else reject('Wrong pattern. Try again.', clearPattern);
+    } catch {
+      reject('The vault could not be checked. Try again.', clearPattern);
+    } finally {
+      busyRef.current = false;
+      setChecking(false);
     }
   };
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
-      onPanResponderGrant: (evt) => {
-        canvasViewRef.current?.measureInWindow(
-          (x: number, y: number, width: number, height: number) => {
-            if (width > 0) {
-              canvasLayoutRef.current = { x, y, width, height };
-            }
-          }
-        );
-        setScrollEnabled(false);
-        handleTouchPoint(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
-      },
-      onPanResponderMove: (evt) => {
-        handleTouchPoint(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
-      },
-      onPanResponderRelease: () => {
-        setScrollEnabled(true);
-        setFingerPos(null);
-      },
-      onPanResponderTerminate: () => {
-        setScrollEnabled(true);
-        setFingerPos(null);
-      },
-    })
-  ).current;
-
-  const handleConfirmPattern = async () => {
-    if (patternInput.length < 4) {
+  const confirmNewPattern = () => {
+    if (patternInput.length < PATTERN_MINIMUM) {
       setStatusError(true);
-      setStatusMsg('Connect at least 4 dots to secure your pattern.');
+      setStatusMsg(`Connect at least ${PATTERN_MINIMUM} dots to set your pattern.`);
       return;
     }
+    void VaultService.triggerLightHaptic();
+    setPendingPrimaryMethod('pattern');
+    setPendingPattern(patternInput);
+    setPatternInput([]);
+    setSetupStep('fallback_pin');
+    setMethod('pin');
+    setPinInput('');
+    setStatusMsg('Pattern saved. Now create your 4-digit backup passcode.');
+    setStatusError(false);
+  };
 
-    if (isSetupFlow) {
-      if (setupStep === 'primary') {
-        void VaultService.triggerLightHaptic();
-        setPendingPrimaryMethod('pattern');
-        setPendingPattern(patternInput);
-        setSetupStep('fallback_pin');
-        setMethod('pin');
-        setPinInput('');
-        setStatusMsg('Pattern saved! Now create your 4-digit fallback passcode.');
-        setStatusError(false);
-        return;
-      }
-    } else {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      try {
-        const result = await LockService.verifyPattern(patternInput);
-        if (result.ok) {
-          setUnlocked(true);
-          return;
-        }
-        if (result.lockedUntil > Date.now()) showLockout(result.lockedUntil);
-        else {
-          setStatusError(true);
-          setStatusMsg('Incorrect pattern. Try again.');
-        }
-      } catch {
-        setStatusError(true);
-        setStatusMsg('The vault could not be checked. Try again.');
-      } finally {
-        busyRef.current = false;
-      }
-      patternRef.current = [];
-      setPatternInput([]);
+  // Erasing never reveals anything, but it must not be something a stranger
+  // holding the phone can do on a whim: it takes the phone's own lock and a wait.
+  const startEraseWait = async () => {
+    if (!(await VaultService.confirmPhoneOwner('Confirm this is your phone'))) return;
+    try {
+      await LockService.requestErase();
+    } catch {
+      Alert.alert('That did not work', 'Please try again.');
     }
+  };
+
+  const eraseNow = async () => {
+    if (!(await VaultService.confirmPhoneOwner('Confirm this is your phone'))) return;
+    if (await confirmAndEraseEverything()) router.replace('/');
   };
 
   const handleForgot = () => {
-    Alert.alert(
-      'Forgot your passcode?',
-      'It cannot be recovered, because only this device has it. You can erase everything and start again.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Erase and start over',
-          style: 'destructive',
-          onPress: () => {
-            void confirmAndEraseEverything().then((erased) => {
-              if (erased) router.replace('/');
-            });
-          },
-        },
-      ]
-    );
+    const readyAt = LockService.eraseReadyAt();
+    if (!readyAt) {
+      Alert.alert(
+        'Forgot your passcode?',
+        'Nobody can recover it, because only this phone has it. The only way back in is to erase everything and start again.\n\nSo that nobody else can do that to you, you confirm this is your phone and then wait 24 hours. Unlocking Rewire before then cancels it.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Start 24-hour wait', style: 'destructive', onPress: () => void startEraseWait() },
+        ]
+      );
+    } else if (readyAt > Date.now()) {
+      Alert.alert(
+        `You can erase ${timeUntil(readyAt)}`,
+        'Remembered it? Unlocking Rewire cancels this.',
+        [
+          { text: 'Keep waiting', style: 'cancel' },
+          { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
+        ]
+      );
+    } else {
+      Alert.alert('The wait is over', 'You can now erase everything in Rewire and start again.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Cancel the erase', onPress: () => LockService.cancelErase().catch(() => {}) },
+        { text: 'Erase', style: 'destructive', onPress: () => void eraseNow() },
+      ]);
+    }
   };
 
   const disguise = getActiveDisguiseInfo(vaultState);
   const DisguiseBadgeIcon = disguise.Icon;
 
+  if (isUnlockMode) {
+    const prompt = method === 'pattern'
+      ? 'Draw your pattern'
+      : method === 'pin'
+        ? 'Enter your passcode'
+        : 'Use Face ID or your fingerprint';
+    const message = waiting
+      ? `Too many tries. Try again in ${Math.floor(waitSeconds / 60)}:${String(waitSeconds % 60).padStart(2, '0')}`
+      : statusMsg || prompt;
+    const primaryMethod: LockMethod | null =
+      vaultState?.lockMethod === 'pattern'
+        ? hasPattern ? 'pattern' : null
+        : hasBiometrics ? 'biometric' : null;
+    const otherMethod = method !== 'pin' ? (hasPasscode ? 'pin' : null) : primaryMethod;
+    const tapping = method === 'pattern' && patternInput.length > 0 && !checking && !failed && !unlocked;
+
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
+        <ScrollView
+          scrollEnabled={scrollEnabled}
+          alwaysBounceVertical={false}
+          contentContainerStyle={[styles.unlockContent, compact && { paddingTop: 20 }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.unlockHeader}>
+            {!compact && (
+              <View style={[styles.unlockBadge, { backgroundColor: Palette.primaryPurpleSoft }]}>
+                <DisguiseBadgeIcon size={28} color={Palette.primaryPurple} strokeWidth={2} />
+              </View>
+            )}
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={[styles.unlockTitle, { color: theme.textPrimary }]}
+            >
+              Unlock {disguise.name}
+            </Text>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.unlockMessage,
+                waiting || (statusMsg && statusError)
+                  ? { color: theme.dangerText, fontWeight: '600' }
+                  : { color: theme.textSecondary },
+              ]}
+            >
+              {message}
+            </Text>
+          </View>
+
+          <View style={[styles.unlockStage, compact && { paddingVertical: 12 }]}>
+            {vaultState && (
+              <>
+                {method === 'pattern' && (
+                  <PatternPad
+                    ref={patternPadRef}
+                    size={columnWidth}
+                    failed={failed}
+                    disabled={waiting || checking || unlocked}
+                    dimmed={waiting}
+                    onStart={handlePatternStart}
+                    onEnd={handlePatternEnd}
+                    onDraggingChange={(dragging) => setScrollEnabled(!dragging)}
+                  />
+                )}
+                {method === 'pin' && (
+                  <PinPad
+                    entered={pinInput.length}
+                    keySize={keySize}
+                    failed={failed}
+                    disabled={waiting}
+                    onDigit={handlePinDigit}
+                    onDelete={handlePinBackspace}
+                    onClear={() => setPinInput('')}
+                  />
+                )}
+                {method === 'biometric' && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handleBiometricVerify}
+                    style={({ pressed }) => [styles.bioUnlock, { opacity: pressed || bioScanning ? 0.6 : 1 }]}
+                  >
+                    <View style={[styles.bioUnlockCircle, { backgroundColor: Palette.primaryPurpleSoft }]}>
+                      <Fingerprint size={60} color={Palette.primaryPurple} strokeWidth={1.6} />
+                    </View>
+                    <Text style={[styles.bioUnlockLabel, { color: theme.textPrimary }]}>Tap to unlock</Text>
+                  </Pressable>
+                )}
+              </>
+            )}
+          </View>
+
+          <View style={[styles.unlockFooter, { width: columnWidth }]}>
+            {tapping ? (
+              <View style={styles.tapActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={clearPattern}
+                  style={[styles.tapButton, { backgroundColor: theme.bgSurfaceSoft }]}
+                >
+                  <Text style={[styles.tapButtonText, { color: theme.textPrimary }]}>Clear</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void checkPattern(patternInput)}
+                  style={[styles.tapButton, { backgroundColor: Palette.primaryPurple }]}
+                >
+                  <Text style={[styles.tapButtonText, { color: Palette.onPrimary }]}>Unlock</Text>
+                </Pressable>
+              </View>
+            ) : otherMethod && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => switchMethod(otherMethod)}
+                style={styles.switchButton}
+              >
+                <Text style={styles.switchText}>
+                  {otherMethod === 'pin'
+                    ? 'Use passcode'
+                    : otherMethod === 'pattern'
+                      ? 'Use pattern'
+                      : 'Use Face ID or fingerprint'}
+                </Text>
+              </Pressable>
+            )}
+            {eraseReadyAt > 0 && (
+              <Text style={[styles.eraseNotice, { color: theme.textSecondary }]}>
+                {eraseReadyAt > Date.now()
+                  ? `An erase was requested. It can happen ${timeUntil(eraseReadyAt)}. Unlock to stop it.`
+                  : 'An erase was requested and is now allowed. Unlock to stop it.'}
+              </Text>
+            )}
+            <View style={styles.unlockLinks}>
+              <Pressable accessibilityRole="button" onPress={handleForgot} style={styles.unlockLink}>
+                <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>Forgot passcode?</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/support')} style={styles.unlockLink}>
+                <Text style={[styles.unlockLinkText, { color: theme.textSecondary }]}>Get support</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bgCanvas }]}>
       <ScrollView
         scrollEnabled={scrollEnabled}
-        contentContainerStyle={[
-          styles.scrollContent,
-          isUnlockMode && styles.unlockScrollContent,
-        ]}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
         {/* Top Heading */}
         <Animated.View
           entering={FadeInDown.duration(280)}
-          style={[styles.headerBlock, isUnlockMode && styles.unlockHeaderBlock]}
+          style={styles.headerBlock}
         >
-          {isUnlockMode && (
-            <View
-              style={[
-                styles.unlockIconBadge,
-                {
-                  backgroundColor: Palette.primaryPurpleSoft,
-                  borderColor: Palette.primaryPurpleBorder,
-                },
-              ]}
-            >
-              <DisguiseBadgeIcon
-                size={26}
-                color={Palette.primaryPurple}
-                strokeWidth={2.2}
-              />
-            </View>
-          )}
-
           <Text
             style={[
               styles.title,
               { color: theme.textPrimary },
-              isUnlockMode && { textAlign: 'center' },
             ]}
           >
-            {isSetupFlow
-              ? setupStep === 'fallback_pin'
-                  ? 'Set fallback passcode.'
-                  : 'Set up your vault lock.'
-                : `Unlock ${disguise.name}.`}
+            {setupStep === 'fallback_pin' ? 'Set fallback passcode.' : 'Set up your vault lock.'}
           </Text>
           <Text
             style={[
               styles.subtitle,
               { color: theme.textSecondary },
-              isUnlockMode && { textAlign: 'center' },
             ]}
           >
-            {isSetupFlow
-              ? setupStep === 'fallback_pin'
-                  ? 'Passcode is your safe backup if Face ID, Fingerprint, or Pattern is unavailable.'
-                  : 'Choose Face ID/Fingerprint or Pattern as your primary lock.'
-                : method === 'biometric'
-                  ? 'Verify Face ID or Fingerprint to access your vault.'
-                  : method === 'pattern'
-                    ? 'Draw your pattern to unlock your vault.'
-                    : 'Enter your 4-digit passcode to unlock your vault.'}
+            {setupStep === 'fallback_pin'
+              ? 'Passcode is your safe backup if Face ID, Fingerprint, or Pattern is unavailable.'
+              : 'Choose Face ID/Fingerprint or Pattern as your primary lock.'}
           </Text>
         </Animated.View>
 
         {/* Method Switcher — in Setup (primary method selection) or Settings */}
-        {!isUnlockMode && !(isSetupFlow && setupStep === 'fallback_pin') && (
+        {setupStep !== 'fallback_pin' && (
           <View
             style={[
               styles.methodTabs,
@@ -489,28 +598,16 @@ export default function VaultLockScreen() {
               },
             ]}
           >
-            {(isSetupFlow
-              ? ([
-                  { key: 'biometric', label: 'Biometric', Icon: Fingerprint },
-                  { key: 'pattern', label: 'Pattern', Icon: Grid },
-                ] as const)
-              : ([
-                  { key: 'biometric', label: 'Biometric', Icon: Fingerprint },
-                  { key: 'pattern', label: 'Pattern', Icon: Grid },
-                  { key: 'pin', label: 'Passcode', Icon: KeyRound },
-                ] as const)
-            ).map((tab) => {
+            {([
+              { key: 'biometric', label: 'Biometric', Icon: Fingerprint },
+              { key: 'pattern', label: 'Pattern', Icon: Grid },
+            ] as const).map((tab) => {
               const active = method === tab.key;
               const IconComp = tab.Icon;
               return (
                 <Pressable
                   key={tab.key}
-                  onPress={async () => {
-                    void VaultService.triggerLightHaptic();
-                    setMethod(tab.key);
-                    setStatusMsg('');
-                    setStatusError(false);
-                  }}
+                  onPress={() => switchMethod(tab.key)}
                   style={[
                     styles.methodTabBtn,
                     active && { backgroundColor: theme.bgSurfaceRaised },
@@ -596,230 +693,53 @@ export default function VaultLockScreen() {
               >
                 <ScanFace size={18} color="#FFFFFF" strokeWidth={2.3} />
                 <Text style={styles.primaryActionText}>
-                  {isSetupFlow
-                      ? 'Verify Biometrics & Continue'
-                      : 'Unlock with Face ID / Fingerprint'}
+                  Verify Biometrics & Continue
                 </Text>
               </Pressable>
-
-              {/* Fallback to Passcode if in Unlock Mode */}
-              {isUnlockMode && hasPasscode && (
-                <Pressable
-                  onPress={() => {
-                    VaultService.triggerLightHaptic();
-                    setMethod('pin');
-                    setStatusMsg('');
-                    setStatusError(false);
-                  }}
-                  style={styles.fallbackOptionBtn}
-                >
-                  <KeyRound
-                    size={15}
-                    color={Palette.primaryPurple}
-                    strokeWidth={2.2}
-                  />
-                  <Text style={styles.fallbackOptionText}>
-                    Unlock with passcode instead
-                  </Text>
-                </Pressable>
-              )}
             </View>
           )}
 
-          {/* MODE 2: PATTERN LOCK (EXPLICIT 3x3 ROWS — ALL 9 DOTS ALWAYS SHOWN) */}
+          {/* MODE 2: PATTERN */}
           {method === 'pattern' && (
             <View style={styles.patternStage}>
               <Text style={[styles.stageInstruction, { color: theme.textSecondary }]}>
-                Swipe or tap 4 or more dots across the 3×3 grid
+                Connect 4 or more dots
               </Text>
 
-              {/* Outer Frame so borderWidth never reduces inner 228x228 canvas */}
-              <View
-                style={[
-                  styles.patternBoardFrame,
-                  {
-                    backgroundColor: theme.bgSurface,
-                    borderColor: theme.borderSubtle,
-                  },
-                ]}
-              >
-                <View
-                  ref={canvasViewRef}
-                  onLayout={() => {
-                    canvasViewRef.current?.measureInWindow(
-                      (x: number, y: number, width: number, height: number) => {
-                        if (width > 0) {
-                          canvasLayoutRef.current = { x, y, width, height };
-                        }
-                      }
-                    );
-                  }}
-                  style={styles.patternCanvas}
-                  {...panResponder.panHandlers}
-                >
-                  {/* SVG Connecting Lines */}
-                  <Svg
-                    width={GRID_SIZE}
-                    height={GRID_SIZE}
-                    style={StyleSheet.absoluteFill}
-                    pointerEvents="none"
-                  >
-                    {patternInput.map((node, i) => {
-                      if (i === 0) return null;
-                      const prev = getNodeCenter(patternInput[i - 1]);
-                      const curr = getNodeCenter(node);
-                      return (
-                        <Line
-                          key={`${patternInput[i - 1]}-${node}`}
-                          x1={prev.x}
-                          y1={prev.y}
-                          x2={curr.x}
-                          y2={curr.y}
-                          stroke={Palette.primaryPurple}
-                          strokeWidth={3.8}
-                          strokeLinecap="round"
-                        />
-                      );
-                    })}
+              <PatternPad
+                ref={patternPadRef}
+                size={columnWidth}
+                onStart={handlePatternStart}
+                onEnd={handlePatternEnd}
+                onDraggingChange={(dragging) => setScrollEnabled(!dragging)}
+              />
 
-                    {/* Active Rubber-Band Trailing Line to Current Drag Position */}
-                    {fingerPos && patternInput.length > 0 && (
-                      <Line
-                        x1={getNodeCenter(patternInput[patternInput.length - 1]).x}
-                        y1={getNodeCenter(patternInput[patternInput.length - 1]).y}
-                        x2={Math.max(0, Math.min(GRID_SIZE, fingerPos.x))}
-                        y2={Math.max(0, Math.min(GRID_SIZE, fingerPos.y))}
-                        stroke={Palette.primaryPurple}
-                        strokeWidth={3.2}
-                        strokeLinecap="round"
-                        strokeDasharray="4 4"
-                      />
-                    )}
-                  </Svg>
-
-                  {/* 3 Explicit Rows × 3 Explicit Columns = All 9 Dots Guaranteed */}
-                  {PATTERN_ROWS.map((rowNodes, rowIdx) => (
-                    <View key={`prow-${rowIdx}`} style={styles.patternRow}>
-                      {rowNodes.map((node) => {
-                        const activeIdx = patternInput.indexOf(node);
-                        const isSelected = activeIdx !== -1;
-                        return (
-                          <View
-                            key={node}
-                            style={styles.patternCell}
-                          >
-                            <View
-                              style={[
-                                styles.patternDotOuter,
-                                {
-                                  backgroundColor: isSelected
-                                    ? Palette.primaryPurpleSoft
-                                    : theme.bgSurfaceRaised,
-                                  borderColor: isSelected
-                                    ? Palette.primaryPurple
-                                    : theme.borderStrong,
-                                },
-                              ]}
-                            >
-                              {isSelected ? (
-                                <Text style={styles.patternStepNum}>
-                                  {activeIdx + 1}
-                                </Text>
-                              ) : (
-                                <View
-                                  style={[
-                                    styles.patternDotInner,
-                                    { backgroundColor: theme.textMuted },
-                                  ]}
-                                />
-                              )}
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ))}
-                </View>
-              </View>
-
-              <View style={styles.patternActionsRow}>
+              <View style={[styles.tapActions, { width: columnWidth }]}>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => {
                     VaultService.triggerLightHaptic();
-                    patternRef.current = [];
-                    setPatternInput([]);
+                    clearPattern();
                     setStatusMsg('');
                   }}
+                  style={[styles.tapButton, { backgroundColor: theme.bgSurfaceSoft }]}
+                >
+                  <Text style={[styles.tapButtonText, { color: theme.textPrimary }]}>Clear</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={confirmNewPattern}
                   style={[
-                    styles.resetPatternBtn,
+                    styles.tapButton,
                     {
-                      backgroundColor: theme.bgSurface,
-                      borderColor: theme.borderSubtle,
+                      backgroundColor: Palette.primaryPurple,
+                      opacity: patternInput.length >= PATTERN_MINIMUM ? 1 : 0.45,
                     },
                   ]}
                 >
-                  <RotateCcw size={15} color={theme.textSecondary} strokeWidth={2} />
-                  <Text
-                    style={[
-                      styles.resetPatternText,
-                      { color: theme.textSecondary },
-                    ]}
-                  >
-                    Clear
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={handleConfirmPattern}
-                  style={[
-                    styles.confirmPatternBtn,
-                    {
-                      backgroundColor:
-                        patternInput.length >= 4
-                          ? Palette.primaryPurple
-                          : theme.bgSurfaceRaised,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.confirmPatternText,
-                      {
-                        color:
-                          patternInput.length >= 4
-                            ? '#FFFFFF'
-                            : theme.textMuted,
-                      },
-                    ]}
-                  >
-                    {isSetupFlow
-                        ? 'Confirm Pattern & Continue'
-                        : 'Unlock with Pattern'}
-                  </Text>
+                  <Text style={[styles.tapButtonText, { color: Palette.onPrimary }]}>Continue</Text>
                 </Pressable>
               </View>
-
-              {/* Fallback to Passcode if in Unlock Mode */}
-              {isUnlockMode && hasPasscode && (
-                <Pressable
-                  onPress={() => {
-                    VaultService.triggerLightHaptic();
-                    setMethod('pin');
-                    setStatusMsg('');
-                    setStatusError(false);
-                  }}
-                  style={styles.fallbackOptionBtn}
-                >
-                  <KeyRound
-                    size={15}
-                    color={Palette.primaryPurple}
-                    strokeWidth={2.2}
-                  />
-                  <Text style={styles.fallbackOptionText}>
-                    Unlock with passcode instead
-                  </Text>
-                </Pressable>
-              )}
             </View>
           )}
 
@@ -827,161 +747,19 @@ export default function VaultLockScreen() {
           {method === 'pin' && (
             <View style={styles.pinStage}>
               <Text style={[styles.stageInstruction, { color: theme.textSecondary }]}>
-                {isSetupFlow
-                  ? 'Enter a 4-digit fallback passcode'
-                  : 'Enter your 4-digit passcode'}
+                Enter a 4-digit fallback passcode
               </Text>
 
-              {/* 4 Dots */}
-              <View style={styles.pinDotsRow}>
-                {[0, 1, 2, 3].map((i) => {
-                  const filled = pinInput.length > i;
-                  return (
-                    <View
-                      key={i}
-                      style={[
-                        styles.pinDot,
-                        {
-                          backgroundColor: filled
-                            ? Palette.primaryPurple
-                            : 'transparent',
-                          borderColor: filled
-                            ? Palette.primaryPurple
-                            : theme.borderStrong,
-                        },
-                      ]}
-                    />
-                  );
-                })}
-              </View>
-
-              {/* Explicit 3-Column Keypad Rows */}
-              <View style={styles.keypadMatrix}>
-                {KEYPAD_ROWS.map((rowDigits, rIdx) => (
-                  <View key={`krow-${rIdx}`} style={styles.keypadRow}>
-                    {rowDigits.map((digit) => (
-                      <Pressable
-                        key={digit}
-                        onPress={() => handlePinDigit(digit)}
-                        style={[
-                          styles.keyBtn,
-                          {
-                            backgroundColor: theme.bgSurface,
-                            borderColor: theme.borderSubtle,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[styles.keyText, { color: theme.textPrimary }]}
-                        >
-                          {digit}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ))}
-
-                <View style={styles.keypadRow}>
-                  <Pressable
-                    onPress={() => setPinInput('')}
-                    style={[
-                      styles.keyBtn,
-                      {
-                        backgroundColor: theme.bgSurface,
-                        borderColor: theme.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.keySubText, { color: theme.textMuted }]}>
-                      Clear
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => handlePinDigit('0')}
-                    style={[
-                      styles.keyBtn,
-                      {
-                        backgroundColor: theme.bgSurface,
-                        borderColor: theme.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.keyText, { color: theme.textPrimary }]}>
-                      0
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={handlePinBackspace}
-                    style={[
-                      styles.keyBtn,
-                      {
-                        backgroundColor: theme.bgSurface,
-                        borderColor: theme.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <Delete
-                      size={18}
-                      color={theme.textSecondary}
-                      strokeWidth={2}
-                    />
-                  </Pressable>
-                </View>
-              </View>
-
-              {/* Return to primary lock if in Unlock Mode */}
-              {isUnlockMode && (
-                <>
-                  {vaultState?.lockMethod === 'pattern' ? (
-                    hasPattern && (
-                      <Pressable
-                        onPress={() => {
-                          VaultService.triggerLightHaptic();
-                          setMethod('pattern');
-                          setStatusMsg('');
-                          setStatusError(false);
-                        }}
-                        style={styles.fallbackOptionBtn}
-                      >
-                        <Grid
-                          size={15}
-                          color={Palette.primaryPurple}
-                          strokeWidth={2.2}
-                        />
-                        <Text style={styles.fallbackOptionText}>
-                          Unlock with Pattern instead
-                        </Text>
-                      </Pressable>
-                    )
-                  ) : (
-                    hasBiometrics && (
-                      <Pressable
-                        onPress={() => {
-                          VaultService.triggerLightHaptic();
-                          setMethod('biometric');
-                          setStatusMsg('');
-                          setStatusError(false);
-                        }}
-                        style={styles.fallbackOptionBtn}
-                      >
-                        <Fingerprint
-                          size={15}
-                          color={Palette.primaryPurple}
-                          strokeWidth={2.2}
-                        />
-                        <Text style={styles.fallbackOptionText}>
-                          Unlock with Face ID / Fingerprint instead
-                        </Text>
-                      </Pressable>
-                    )
-                  )}
-                </>
-              )}
+              <PinPad
+                entered={pinInput.length}
+                keySize={keySize}
+                onDigit={handlePinDigit}
+                onDelete={handlePinBackspace}
+                onClear={() => setPinInput('')}
+              />
 
               {/* In Setup Mode step 2: button to go back and change primary */}
-              {isSetupFlow && setupStep === 'fallback_pin' && (
+              {setupStep === 'fallback_pin' && (
                 <Pressable
                   onPress={() => {
                     VaultService.triggerLightHaptic();
@@ -1022,46 +800,123 @@ export default function VaultLockScreen() {
           ) : null}
         </Animated.View>
 
-        {/* Discreet Vault Disguise Selector with Custom Name & Icon Picker (ONLY in Setup or Settings) */}
-        {!isUnlockMode && (
-          <View
-            style={[
-              styles.disguiseCard,
-              {
-                backgroundColor: theme.bgSurface,
-                borderColor: theme.borderSubtle,
-              },
-            ]}
-          >
-            <DisguiseSelector vaultState={vaultState} />
-          </View>
-        )}
-
-        {isUnlockMode && vaultState && (
-          <View style={styles.lockLinks}>
-            <Pressable accessibilityRole="button" hitSlop={10} onPress={handleForgot}>
-              <Text style={[styles.lockLinkText, { color: theme.textSecondary }]}>Forgot passcode?</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.push('/support')}>
-              <Text style={[styles.lockLinkText, { color: theme.textSecondary }]}>Get support</Text>
-            </Pressable>
-          </View>
-        )}
+        {/* Disguise name and icon */}
+        <View
+          style={[
+            styles.disguiseCard,
+            {
+              backgroundColor: theme.bgSurface,
+              borderColor: theme.borderSubtle,
+            },
+          ]}
+        >
+          <DisguiseSelector vaultState={vaultState} />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  lockLinks: {
+  unlockContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 48,
+    paddingBottom: 8,
+  },
+  unlockHeader: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  unlockBadge: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  unlockTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.7,
+  },
+  unlockMessage: {
+    fontSize: 16,
+    lineHeight: 22,
+    minHeight: 22,
+    marginTop: 6,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  unlockStage: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 24,
+  },
+  bioUnlock: {
+    alignItems: 'center',
+    gap: 18,
+  },
+  bioUnlockCircle: {
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bioUnlockLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  unlockFooter: {
+    gap: 4,
+  },
+  switchButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Palette.primaryPurple,
+  },
+  tapActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  tapButton: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tapButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  eraseNotice: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    paddingVertical: 4,
+  },
+  unlockLinks: {
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 28,
-    marginTop: 8,
   },
-  lockLinkText: {
-    fontSize: 13.5,
-    fontWeight: '600',
+  unlockLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  unlockLinkText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
   safeArea: {
     flex: 1,
@@ -1072,40 +927,8 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
     gap: 16,
   },
-  unlockScrollContent: {
-    justifyContent: 'center',
-    flexGrow: 1,
-    paddingBottom: 40,
-  },
   headerBlock: {
     gap: 7,
-  },
-  unlockHeaderBlock: {
-    alignItems: 'center',
-    paddingBottom: 10,
-  },
-  unlockIconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  compulsoryBadge: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 99,
-    borderWidth: 1,
-  },
-  compulsoryText: {
-    fontSize: 12,
-    fontWeight: '700',
   },
   title: {
     fontSize: 27,
@@ -1190,116 +1013,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  patternBoardFrame: {
-    padding: 8,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  patternCanvas: {
-    width: GRID_SIZE,
-    height: GRID_SIZE,
-    flexDirection: 'column',
-  },
-  patternRow: {
-    width: GRID_SIZE,
-    height: CELL_SIZE,
-    flexDirection: 'row',
-  },
-  patternCell: {
-    width: CELL_SIZE,
-    height: CELL_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  patternDotOuter: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  patternDotInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  patternStepNum: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Palette.primaryPurple,
-  },
-  patternActionsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    gap: 10,
-  },
-  resetPatternBtn: {
-    height: 46,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  resetPatternText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
-  confirmPatternBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmPatternText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
   pinStage: {
     width: '100%',
     alignItems: 'center',
     gap: 12,
-  },
-  pinDotsRow: {
-    flexDirection: 'row',
-    gap: 14,
-    marginVertical: 4,
-  },
-  pinDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1.5,
-  },
-  keypadMatrix: {
-    width: 248,
-    gap: 10,
-  },
-  keypadRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  keyBtn: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  keyText: {
-    fontSize: 19,
-    fontWeight: '700',
-  },
-  keySubText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   statusBannerText: {
     fontSize: 13,
@@ -1312,26 +1029,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 14,
   },
-  fallbackActionsContainer: {
-    width: '100%',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
-  },
-  fallbackOptionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 9,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-  },
-  fallbackOptionText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: Palette.primaryPurple,
-  },
   backToPrimaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1342,18 +1039,6 @@ const styles = StyleSheet.create({
   },
   backToPrimaryText: {
     fontSize: 13,
-    fontWeight: '600',
-  },
-  fallbackLinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
-    marginTop: 6,
-  },
-  fallbackLinkText: {
-    fontSize: 13.5,
     fontWeight: '600',
   },
 });

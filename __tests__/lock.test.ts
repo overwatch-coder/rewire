@@ -70,6 +70,31 @@ test('lockouts escalate, survive a restart, and block the right PIN', async () =
   expect((await lock.verifyPin('7391')).ok).toBe(true);
 });
 
+test('erasing from the lock screen waits a day, survives a restart, and is called off by unlocking', async () => {
+  let now = 1_800_000_000_000;
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  let lock = await lockedWith('7391');
+  expect(lock.eraseReadyAt()).toBe(0);
+
+  await lock.requestErase();
+  const readyAt = now + 24 * 3_600_000;
+  now += 3_600_000;
+  await lock.requestErase(); // asking again does not restart the wait
+  lock = coldStart();
+  await lock.load();
+  expect(lock.eraseReadyAt()).toBe(readyAt);
+
+  await lock.verifyPin('0000'); // a wrong PIN changes nothing
+  expect(lock.eraseReadyAt()).toBe(readyAt);
+
+  await lock.verifyPin('7391');
+  lock = coldStart();
+  await new Promise<void>((resolve) => setImmediate(() => resolve()));
+  await lock.load();
+  expect(lock.eraseReadyAt()).toBe(0);
+  expect((await lock.verifyPin('7391')).ok).toBe(true);
+});
+
 test('backgrounding locks, unless a room holds the session open', async () => {
   const lock = await lockedWith('7391');
   await lock.verifyPin('7391');

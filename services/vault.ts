@@ -523,6 +523,20 @@ export const VaultService = {
     }
   },
 
+  /**
+   * Checks this is the phone's owner, by whatever unlocks the phone itself.
+   * Never grants access to the vault. True when the phone has no lock.
+   */
+  async confirmPhoneOwner(promptMessage: string): Promise<boolean> {
+    try {
+      const level = await LocalAuthentication.getEnrolledLevelAsync();
+      if (level === LocalAuthentication.SecurityLevel.NONE) return true;
+      return (await LocalAuthentication.authenticateAsync({ promptMessage })).success;
+    } catch {
+      return false;
+    }
+  },
+
   async authenticateBiometrics(
     promptMessage = 'Unlock Rewire Private Vault'
   ): Promise<boolean> {

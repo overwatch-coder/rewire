@@ -56,6 +56,7 @@ export const Palette = {
     textSecondary: '#A1A1B5',
     textMuted: '#6E6E82',
     textInverse: '#0D0D12',
+    dangerText: '#F87171',
   },
 
   // Light appearance: white canvas with quiet, tinted surfaces.
@@ -74,6 +75,7 @@ export const Palette = {
     textSecondary: '#6B7280',
     textMuted: '#9CA3AF',
     textInverse: '#FFFFFF',
+    dangerText: '#DC2626',
   },
 };
 

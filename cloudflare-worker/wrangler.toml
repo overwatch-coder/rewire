@@ -9,6 +9,8 @@ preview_urls = false
 SPACES_ENABLED = "true"
 # Emergency stop for new posts and comments: set to "false" and deploy.
 POSTING_ENABLED = "true"
+# Shown on the public policy pages.
+SUPPORT_EMAIL = "overwatchcoder@gmail.com"
 
 [[routes]]
 pattern = "api.overwatchinc.me"
