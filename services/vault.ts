@@ -210,6 +210,9 @@ const listeners = new Set<Listener>();
 let memoryCache: VaultState | null = null;
 let loading: Promise<VaultState> | null = null;
 let saveQueue: Promise<unknown> = Promise.resolve();
+let journalIndexCache: { entries: string[]; pageCount: number; pages: string[][] } | null = null;
+let hasPersistedVault = false;
+let hasLegacyVault = false;
 
 function serialize<T>(task: () => Promise<T>): Promise<T> {
   const result = saveQueue.then(task, task);
@@ -256,8 +259,11 @@ export const VaultService = {
 
   async readState(): Promise<VaultState> {
     await LockService.load();
-    const data = (await SecureStore.getItemAsync(STORAGE_KEY)) ??
-      (await SecureStore.getItemAsync(LEGACY_STORAGE_KEY));
+    const currentData = await SecureStore.getItemAsync(STORAGE_KEY);
+    const data = currentData ?? (await SecureStore.getItemAsync(LEGACY_STORAGE_KEY));
+    hasPersistedVault = Boolean(currentData);
+    hasLegacyVault = Boolean(!currentData && data);
+    journalIndexCache = null;
     if (data) {
       const parsed = JSON.parse(data);
       let journalMessages: JournalMessage[] = parsed.journalMessages ?? DEFAULT_JOURNAL;
@@ -273,11 +279,13 @@ export const VaultService = {
             const pages = await Promise.all(Array.from({ length: pageCount }, (_, page) =>
               SecureStore.getItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${page}`)
             ));
-            ids = pages.flatMap((page) => {
+            const parsedPages = pages.map((page) => {
               if (!page) return [];
               const parsedPage = JSON.parse(page);
               return Array.isArray(parsedPage) ? parsedPage.map(String) : [];
             });
+            ids = parsedPages.flat();
+            journalIndexCache = { entries: ids, pageCount, pages: parsedPages };
           }
           if (ids.length) {
             const storedMessages = await Promise.all(ids.map(async (entry): Promise<JournalMessage | null> => {
@@ -354,21 +362,37 @@ export const VaultService = {
     const current = await this.loadState();
     const patch = typeof change === 'function' ? change(current) : change;
     const updated: VaultState = { ...current, ...patch };
+    const patchKeys = Object.keys(patch);
+    const onlyJournal = hasPersistedVault && patchKeys.length > 0 && patchKeys.every((key) => key === 'journalMessages');
     try {
-      const oldIndexData = await SecureStore.getItemAsync(JOURNAL_INDEX_KEY);
-      if (patch.journalMessages || !oldIndexData) {
-        const oldIndex = oldIndexData ? JSON.parse(oldIndexData) : [];
-        let oldEntries: string[] = Array.isArray(oldIndex) ? oldIndex.map(String) : [];
-        const oldPageCount = Number.isInteger(oldIndex?.pageCount) ? Math.max(0, Math.min(1000, oldIndex.pageCount)) : 0;
-        if (oldPageCount) {
-          const pages = await Promise.all(Array.from({ length: oldPageCount }, (_, page) =>
-            SecureStore.getItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${page}`)
-          ));
-          oldEntries = pages.flatMap((page) => {
-            if (!page) return [];
-            const parsedPage = JSON.parse(page);
-            return Array.isArray(parsedPage) ? parsedPage.map(String) : [];
-          });
+      if (patch.journalMessages || !journalIndexCache) {
+        let oldEntries: string[];
+        let oldPageCount: number;
+        let oldPages: string[][];
+        let hadIndex: boolean;
+        if (journalIndexCache) {
+          oldEntries = journalIndexCache.entries;
+          oldPageCount = journalIndexCache.pageCount;
+          oldPages = journalIndexCache.pages;
+          hadIndex = true;
+        } else {
+          const oldIndexData = await SecureStore.getItemAsync(JOURNAL_INDEX_KEY);
+          hadIndex = Boolean(oldIndexData);
+          const oldIndex = oldIndexData ? JSON.parse(oldIndexData) : [];
+          oldEntries = Array.isArray(oldIndex) ? oldIndex.map(String) : [];
+          oldPageCount = Number.isInteger(oldIndex?.pageCount) ? Math.max(0, Math.min(1000, oldIndex.pageCount)) : 0;
+          oldPages = [];
+          if (oldPageCount) {
+            const rawPages = await Promise.all(Array.from({ length: oldPageCount }, (_, page) =>
+              SecureStore.getItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${page}`)
+            ));
+            oldPages = rawPages.map((page) => {
+              if (!page) return [];
+              const parsedPage = JSON.parse(page);
+              return Array.isArray(parsedPage) ? parsedPage.map(String) : [];
+            });
+            oldEntries = oldPages.flat();
+          }
         }
         const messages = patch.journalMessages ?? current.journalMessages;
         const ids = messages.map((_, index) => `entry_${index}`);
@@ -390,16 +414,25 @@ export const VaultService = {
         const pages = Array.from({ length: Math.ceil(indexEntries.length / JOURNAL_INDEX_PAGE_SIZE) }, (_, page) =>
           indexEntries.slice(page * JOURNAL_INDEX_PAGE_SIZE, (page + 1) * JOURNAL_INDEX_PAGE_SIZE)
         );
-        await Promise.all(pages.map((page, index) =>
-          SecureStore.setItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${index}`, JSON.stringify(page))
-        ));
-        await SecureStore.setItemAsync(JOURNAL_INDEX_KEY, JSON.stringify({ pageCount: pages.length }));
+        const pageWrites: Promise<void>[] = [];
+        for (let index = 0; index < pages.length; index += 1) {
+          const nextPage = pages[index];
+          const prevPage = oldPages[index];
+          const unchanged = prevPage && prevPage.length === nextPage.length && prevPage.every((entry, i) => entry === nextPage[i]);
+          if (!unchanged) {
+            pageWrites.push(SecureStore.setItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${index}`, JSON.stringify(nextPage)));
+          }
+        }
+        if (pageWrites.length) await Promise.all(pageWrites);
+        if (!hadIndex || pages.length !== oldPageCount) {
+          await SecureStore.setItemAsync(JOURNAL_INDEX_KEY, JSON.stringify({ pageCount: pages.length }));
+        }
         const retainedIds = new Set(ids);
         const currentChunkCounts = new Map(indexEntries.map((entry) => {
           const [id, count] = entry.split('|');
           return [id, Number(count) || 1] as const;
         }));
-        await Promise.all(oldEntries.flatMap((entry) => {
+        const shrinkDeletes = oldEntries.flatMap((entry) => {
           const oldMatch = /^(.*)\|(\d+)$/.exec(String(entry));
           if (!oldMatch) return [];
           const id = oldMatch[1].replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
@@ -409,11 +442,13 @@ export const VaultService = {
           return Array.from({ length: oldCount - currentCount }, (_, offset) =>
             SecureStore.deleteItemAsync(`${JOURNAL_MESSAGE_PREFIX}${id}_${currentCount + offset}`).catch(() => {})
           );
-        }));
-        await Promise.all(oldEntries
+        });
+        if (shrinkDeletes.length) await Promise.all(shrinkDeletes);
+        const removedEntries = oldEntries
           .filter((entry) => !retainedIds.has(String(entry).replace(/\|\d+$/, '')
-            .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)))
-          .map(async (entry) => {
+            .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80)));
+        if (removedEntries.length) {
+          await Promise.all(removedEntries.map(async (entry) => {
             const encodedEntry = String(entry);
             const chunkMatch = /^(.*)\|(\d+)$/.exec(encodedEntry);
             const safeId = String(chunkMatch ? chunkMatch[1] : encodedEntry)
@@ -424,17 +459,28 @@ export const VaultService = {
               SecureStore.deleteItemAsync(`${JOURNAL_MESSAGE_PREFIX}${safeId}_${index}`).catch(() => {})
             ));
           }));
-        await Promise.all(Array.from({ length: Math.max(0, oldPageCount - pages.length) }, (_, index) =>
-          SecureStore.deleteItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${pages.length + index}`).catch(() => {})
-        ));
+        }
+        if (oldPageCount > pages.length) {
+          await Promise.all(Array.from({ length: oldPageCount - pages.length }, (_, index) =>
+            SecureStore.deleteItemAsync(`${JOURNAL_INDEX_PAGE_PREFIX}${pages.length + index}`).catch(() => {})
+          ));
+        }
+        journalIndexCache = { entries: indexEntries, pageCount: pages.length, pages };
       }
-      const persistedState: Partial<VaultState> = { ...updated };
-      delete persistedState.journalMessages;
-      await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(persistedState));
-      await SecureStore.deleteItemAsync(LEGACY_STORAGE_KEY).catch(() => {});
+      if (!onlyJournal) {
+        const persistedState: Partial<VaultState> = { ...updated };
+        delete persistedState.journalMessages;
+        await SecureStore.setItemAsync(STORAGE_KEY, JSON.stringify(persistedState));
+        hasPersistedVault = true;
+      }
+      if (hasLegacyVault) {
+        await SecureStore.deleteItemAsync(LEGACY_STORAGE_KEY).catch(() => {});
+        hasLegacyVault = false;
+      }
       publish(updated);
       return updated;
     } catch (e) {
+      journalIndexCache = null;
       console.warn('Unable to save private data on this device:', e);
       throw e;
     }
@@ -447,6 +493,9 @@ export const VaultService = {
       const keys = [...indexed, JOURNAL_INDEX_KEY, STORAGE_KEY, LEGACY_STORAGE_KEY, ...EXTRA_STORAGE_KEYS];
       for (const key of keys) await SecureStore.deleteItemAsync(key);
       await LockService.erase();
+      journalIndexCache = null;
+      hasPersistedVault = false;
+      hasLegacyVault = false;
       publish({
         ...DEFAULT_STATE,
         habitsDate: toDateKey(new Date()),
