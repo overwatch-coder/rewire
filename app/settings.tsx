@@ -965,7 +965,7 @@ export default function SettingsScreen() {
                   ]}
                 >
                   {Platform.OS === 'android'
-                    ? 'Add a disguised shortcut above. Remove the original Rewire shortcut from your home screen yourself if you want; the app drawer entry stays Rewire.'
+                    ? 'Android replaces Rewire’s app icon and name with the selected built-in disguise. Custom typed names apply inside the app header.'
                     : 'iPhone uses the selected built-in disguise icon. The installed app name stays Rewire; custom names apply only inside the app.'}
                 </Text>
               </View>

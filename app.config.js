@@ -47,6 +47,7 @@ module.exports = ({ config }) => {
     plugins: [
       ...(config.plugins ?? []),
       './plugins/withRealtimeKitAndroid',
+      './plugins/withDisguiseAndroid',
       './plugins/withDisguiseIos',
       './plugins/withLeanLlama',
       [

@@ -102,8 +102,8 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
     return nextSave;
   };
 
-  const setIOSHomeIcon = async (iconName: string) => {
-    if (Platform.OS !== 'ios') return;
+  const applyHomeIcon = async (iconName: string) => {
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
     if (runningInExpoGo) {
       setNotice({
         title: 'Home screen icon unavailable',
@@ -144,7 +144,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
         : mode === 'Custom'
           ? savedCustomIcon
           : 'Rewire';
-    await setIOSHomeIcon(iconName);
+    await applyHomeIcon(iconName);
   };
 
   const handleCustomNameChange = (text: string) => {
@@ -183,44 +183,7 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
       customDisguiseName: iconLabel,
     });
     setNameDraft(iconLabel);
-    await setIOSHomeIcon(iconKey);
-  };
-
-  const handleAddShortcut = () => {
-    if (runningInExpoGo) {
-      setNotice({
-        title: 'Shortcut unavailable in Expo Go',
-        message: 'Expo Go cannot create a Home Screen shortcut for Rewire. Open the installed Rewire app and try again.',
-      });
-      return;
-    }
-    const iconName = activeDecoy === 'Calculator'
-      ? 'Calculator'
-      : activeDecoy === 'Notes'
-        ? 'FileText'
-        : activeDecoy === 'Custom'
-          ? savedCustomIcon
-          : 'ShieldCheck';
-    setNotice({
-      title: 'Add this shortcut?',
-      message: `This will request a “${activeInfo.name}” shortcut on your Home Screen. The Rewire app remains in your app drawer. Your launcher may show another confirmation, or add it directly.`,
-      confirmLabel: 'Add shortcut',
-      cancelLabel: 'Cancel',
-      onConfirm: async () => {
-        try {
-          const { default: LauncherDisguise } = await import('@/modules/launcher-disguise');
-          const requested = LauncherDisguise.requestPinShortcut(activeInfo.name, iconName);
-          setNotice({
-            title: requested ? 'Shortcut request sent' : 'Shortcut not supported',
-            message: requested
-              ? 'Check your Home Screen for the new shortcut. Some launchers add it directly; others ask you to confirm.'
-              : 'This Home Screen launcher does not support pinned shortcuts on this device.',
-          });
-        } catch {
-          setNotice({ title: 'Shortcut unavailable', message: 'This Rewire build could not request a Home Screen shortcut. Install the latest Android app build and try again.' });
-        }
-      },
-    });
+    await applyHomeIcon(iconKey);
   };
 
   return (
@@ -360,7 +323,8 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
             onFocus={() => {
               editingName.current = true;
               if (activeDecoy !== 'Custom') {
-                persistDisguise({ decoyIcon: 'Custom' });
+                void persistDisguise({ decoyIcon: 'Custom' });
+                void applyHomeIcon(savedCustomIcon);
               }
             }}
             onSubmitEditing={() => Keyboard.dismiss()}
@@ -443,9 +407,9 @@ export function DisguiseSelector({ vaultState }: DisguiseSelectorProps) {
         </View>
 
         {Platform.OS === 'android' && activeDecoy !== 'Rewire' && (
-          <Pressable accessibilityRole="button" onPress={handleAddShortcut} style={styles.shortcutButton}>
-            <Text style={styles.shortcutButtonText}>Add {activeInfo.name} to home screen</Text>
-          </Pressable>
+          <Text style={[styles.platformNote, { color: theme.textMuted }]}>
+            Replaces Rewire’s app icon and name with a single built-in disguise. Your Home Screen updates in a few seconds; custom typed names apply inside the app.
+          </Text>
         )}
         {Platform.OS === 'ios' && activeDecoy !== 'Rewire' && (
           <Text style={[styles.platformNote, { color: theme.textMuted }]}>The selected built-in icon is used on your iPhone Home Screen. iOS keeps the installed app name as Rewire; custom names apply inside the app.</Text>
@@ -540,19 +504,6 @@ const styles = StyleSheet.create({
   iconChoiceLabel: {
     fontSize: 10.5,
     fontWeight: '600',
-  },
-  shortcutButton: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    backgroundColor: Palette.primaryPurple,
-  },
-  shortcutButtonText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '700',
   },
   platformNote: {
     fontSize: 11.5,
