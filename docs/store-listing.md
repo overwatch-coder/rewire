@@ -3,14 +3,17 @@
 Copy and answers for Google Play and the App Store. Everything here describes what the app does today.
 Change it if the app changes.
 
-## Still needed from you
+## Publisher
 
-1. **A support email.** Both stores publish one, and the policy pages need it. Then set it as
-   `SUPPORT_EMAIL` under `[vars]` in `cloudflare-worker/wrangler.toml` and run `npm run worker:deploy`.
-2. **The name the apps are published under** (a person or a registered company). It should also be named in the privacy policy.
-3. **A Google Play developer account and an Apple Developer account.**
-4. **Someone to check reports every day** at https://api.overwatchinc.me/admin. The rules promise a review within 24 hours,
+Published as **Overwatch Inc.**, support email `overwatchcoder@gmail.com`, the same as the other Overwatch apps.
+Google Play first; there is no Apple Developer account yet.
+
+## Still needed
+
+1. **Someone to check reports every day** at https://api.overwatchinc.me/admin. The rules promise a review within 24 hours,
    and nothing sends an alert when a report arrives.
+2. **At least 12 testers** opted in to a closed test for 14 days in a row. Google requires this of personal accounts made
+   after November 2023 before an app can go public.
 
 ## Listing
 

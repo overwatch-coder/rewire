@@ -1,10 +1,10 @@
 /** Public policy pages, linked from the app and the store listings. */
 
-const UPDATED = '10 December 2026';
+const UPDATED = '11 December 2026';
 
 const PRIVACY = `
 <h1>Privacy policy</h1>
-<p>Rewire is built so that we know as little about you as possible. There are no accounts, no ads and no analytics or tracking.</p>
+<p>Rewire is made by Overwatch Inc. It is built so that we know as little about you as possible. There are no accounts, no ads and no analytics or tracking.</p>
 <h2>What stays on your device</h2>
 <p>Your streak, goals, triggers, habits, mood, slips, reflections, settings and lock are stored only on your device, in its secure storage. We cannot see them. Your passcode and pattern are stored only as a scrambled hash. Fingerprint and face checks are done by your phone; Rewire never receives that data.</p>
 <p>When you first open Rewire we ask for your birth month and year to confirm you are 18 or over. Only the answer is saved, on your device.</p>
@@ -44,7 +44,7 @@ const RULES = `
 
 const TERMS = `
 <h1>Terms of use</h1>
-<p>By using Rewire you agree to these terms.</p>
+<p>Rewire is made by Overwatch Inc. By using it you agree to these terms.</p>
 <h2>What Rewire is</h2>
 <p>Rewire is a self-help tool for changing habits. It is not medical care, therapy or an emergency service, and it does not replace professional advice. If you are in danger, call your local emergency number.</p>
 <h2>Who can use it</h2>

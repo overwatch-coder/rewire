@@ -102,3 +102,7 @@ npx eas-cli build --platform ios --profile production       # for the App Store
 ```
 
 Both need access to the project's Expo account, and iPhone builds also need an Apple Developer account. The listing text, store forms and review notes are in [docs/store-listing.md](docs/store-listing.md).
+
+## License
+
+Copyright © 2026 Overwatch Inc. All rights reserved. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).

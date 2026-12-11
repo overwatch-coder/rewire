@@ -15,6 +15,8 @@ const ITERATIONS = 4_000;
 const MINUTE = 60_000;
 /** Long enough to answer a system permission prompt, which Android reports as leaving the app. */
 const HELD_GRACE = 30_000;
+/** Gives the owner time to notice, and unlock, before someone else can erase Rewire. */
+export const ERASE_WAIT = 24 * 60 * MINUTE;
 
 interface SecretHash {
   salt: string;
@@ -28,6 +30,8 @@ interface LockRecord {
   failedAttempts: number;
   lockedUntil: number;
   lastFailureAt: number;
+  /** When someone who could not unlock asked to erase everything. */
+  eraseRequestedAt?: number;
 }
 
 export type VerifyResult =
@@ -151,8 +155,29 @@ export const LockService = {
   lockedUntil: () => record?.lockedUntil ?? 0,
   isUnlocked: () => unlocked,
 
+  /** Also calls off a pending erase: the owner is clearly here. */
   unlock() {
     unlocked = true;
+    if (record?.eraseRequestedAt) LockService.cancelErase().catch(() => {});
+    emit();
+  },
+
+  /** When a requested erase is allowed, or 0 if none was requested. */
+  eraseReadyAt: () => (record?.eraseRequestedAt ? record.eraseRequestedAt + ERASE_WAIT : 0),
+
+  /** Starts the wait. Asking again does not restart it. */
+  async requestErase(): Promise<void> {
+    await serialize(async () => {
+      const current = await readRecord();
+      if (!current.eraseRequestedAt) await writeRecord({ ...current, eraseRequestedAt: Date.now() });
+    });
+    emit();
+  },
+
+  async cancelErase(): Promise<void> {
+    await serialize(async () => {
+      await writeRecord({ ...(await readRecord()), eraseRequestedAt: undefined });
+    });
     emit();
   },
 

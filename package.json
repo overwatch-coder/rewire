@@ -65,6 +65,7 @@
     }
   },
   "private": true,
+  "license": "UNLICENSED",
   "jest": {
     "preset": "jest-expo",
     "testPathIgnorePatterns": [
