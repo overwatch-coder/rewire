@@ -4,6 +4,7 @@ export interface PeerStory {
   id: string;
   createdAt?: number;
   filterCategory: 'week1' | 'milestones';
+  milestone?: boolean;
   initials: string;
   handle: string;
   meta: string;
@@ -183,10 +184,10 @@ class CommunityApiService {
     return this.stories;
   }
 
-  async postCheckIn(body: string, daysClean: number): Promise<PeerStory> {
+  async postCheckIn(body: string, daysClean: number, milestone = false): Promise<PeerStory> {
     const story = await this.requestJson<PeerStory>('/api/community/stories', {
       method: 'POST',
-      body: JSON.stringify({ body: body.trim(), daysClean }),
+      body: JSON.stringify({ body: body.trim(), daysClean, milestone }),
     });
     this.setStories([story, ...this.stories]);
     return story;

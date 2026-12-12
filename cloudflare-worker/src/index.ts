@@ -162,7 +162,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       if (text.length < 3 || text.length > 300) throw new HttpError(400, 'Post must be between 3 and 300 characters.');
       const days = Number(body.daysClean);
       const screening = await screen(env, store(), publishable(text));
-      const post = unwrap(await store().createPost(viewer, text, Number.isInteger(days) ? Math.max(0, Math.min(days, 10_000)) : 0, screening));
+      const post = unwrap(await store().createPost(viewer, text, Number.isInteger(days) ? Math.max(0, Math.min(days, 10_000)) : 0, screening, body.milestone === true));
       if (screening.held || !screening.checked) ctx.waitUntil(store().reviewPending());
       if (screening.held) refuse(screening.held === 'minor' ? 'minor' : 'held');
       return json(post, 201);

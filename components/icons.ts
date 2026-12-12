@@ -59,6 +59,7 @@ export { default as Sparkles } from 'lucide-react-native/icons/sparkles';
 export { default as Sun } from 'lucide-react-native/icons/sun';
 export { default as Target } from 'lucide-react-native/icons/target';
 export { default as Trash2 } from 'lucide-react-native/icons/trash';
+export { default as Trophy } from 'lucide-react-native/icons/trophy';
 export { default as Users } from 'lucide-react-native/icons/users';
 export { default as X } from 'lucide-react-native/icons/x';
 export { default as Zap } from 'lucide-react-native/icons/zap';

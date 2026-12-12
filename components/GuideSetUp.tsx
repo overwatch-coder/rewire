@@ -4,7 +4,7 @@ import { Download, LifeBuoy, Sparkles } from '@/components/icons';
 import { useRouter } from 'expo-router';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { GuideButton, GuideDownload, useModel } from '@/components/GuideDownload';
-import { appleModelStatus } from '@/services/guide/engine';
+import { systemModelStatus } from '@/services/guide/engine';
 import { downloadModel, MODEL_SIZE } from '@/services/guide/model';
 
 /** What Reflect shows until the phone has an AI to answer with. */
@@ -28,7 +28,7 @@ export function GuideSetUp() {
           <>
             <GuideButton label={`Download (${MODEL_SIZE})`} icon={Download} onPress={() => void downloadModel()} main wide />
             <Text style={small}>You only do this once, and then it works with no internet. Use Wi-Fi if you can.</Text>
-            {appleModelStatus() === 'off' && (
+            {systemModelStatus() === 'off' && (
               <Text style={small}>Or skip the download: turn on Apple Intelligence in the Settings app, then come back.</Text>
             )}
           </>

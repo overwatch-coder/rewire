@@ -1,14 +1,17 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-/** "off" means Apple Intelligence is turned off in the phone's settings. */
-export type AppleModelStatus = 'available' | 'off' | 'preparing' | 'unsupported';
+/** The AI built into the phone: Apple Intelligence on iPhone, Gemini Nano on Android. "off" means it is turned off in settings. */
+export type SystemModelStatus = 'available' | 'off' | 'preparing' | 'unsupported';
 
 declare class OnDeviceAIModule extends NativeModule<{
   /** Everything written so far for the reply with this id. */
   onText(event: { id: string; text: string }): void;
+  onSystemModel(event: { status: SystemModelStatus }): void;
 }> {
-  /** Apple's on-device model. Always "unsupported" on Android. */
-  appleModelStatus(): AppleModelStatus;
+  /** What is known so far about the AI built into the phone. */
+  systemModelStatus(): SystemModelStatus;
+  /** Looks again, and on Android starts getting Gemini Nano ready if it can be. */
+  prepareSystemModel(): Promise<SystemModelStatus>;
   /** Rejects if cancelled, refused or unavailable. */
   reply(id: string, system: string, user: string, maxTokens: number, temperature: number): Promise<string>;
   cancel(id: string): void;

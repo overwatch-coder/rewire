@@ -8,7 +8,7 @@ jest.mock('expo-crypto', () => ({ getRandomBytes: (size: number) => new Uint8Arr
 
 const mockAsk = jest.fn();
 const mockLikelihood = jest.fn();
-let mockEngine: 'apple' | 'downloaded' | null = 'apple';
+let mockEngine: 'system' | 'downloaded' | null = 'system';
 jest.mock('../services/guide/engine', () => ({
   ask: (...args: unknown[]) => mockAsk(...args),
   likelihood: (...args: unknown[]) => mockLikelihood(...args),
@@ -35,7 +35,7 @@ let base: VaultState;
 beforeEach(async () => {
   reset();
   mockAsk.mockReset();
-  mockEngine = 'apple';
+  mockEngine = 'system';
   base = { ...(await VaultService.loadState()), journalMessages: [], streakStartTimestamp: NOW - 6 * 86_400_000 };
 });
 /** Makes the model sort the message as `topic`, then write `text`. */
@@ -97,7 +97,7 @@ describe('replies', () => {
   test('are ready-made when there is no AI, it is off, or it fails', async () => {
     mockEngine = null;
     expect((await guideReply('so stressed', base)).source).toBe('written');
-    mockEngine = 'apple';
+    mockEngine = 'system';
     expect((await guideReply('so stressed', { ...base, aiGuide: false })).source).toBe('written');
     expect(mockAsk).not.toHaveBeenCalled();
     mockAsk.mockRejectedValueOnce(new Error('refused'));
@@ -143,20 +143,20 @@ describe('replies', () => {
     expect((await guideReply('I got up', after)).idea).toBeUndefined();
   });
 
-  test('written ones take turns too', () => {
+  test('written ones are honest about not replying, and take turns', () => {
     const messages: VaultState['journalMessages'] = [];
-    const said = Array.from({ length: 4 }, () => {
-      const text = writtenReply('strong urge right now', { ...base, journalMessages: messages }, NOW);
+    const said = Array.from({ length: 2 }, () => {
+      const text = writtenReply('strong urge right now', { ...base, journalMessages: messages });
       messages.push(guide(text));
       return text;
     });
-    expect(new Set(said).size).toBe(4);
-    expect(said.join(' ')).not.toMatch(/[{}]/);
+    expect(new Set(said).size).toBe(2);
+    expect(said.join(' ')).toMatch(/saved/i);
   });
 
   test('written replies answer identity questions as Reflect', () => {
-    expect(writtenReply('Who are you?', base, NOW)).toContain('Reflect');
-    expect(writtenReply('What is your name?', base, NOW)).toContain('Reflect');
+    expect(writtenReply('Who are you?', base)).toContain('Reflect');
+    expect(writtenReply('What is your name?', base)).toContain('Reflect');
   });
 
   test('passes recent chat turns to the writer without repeating the current message or system notices', async () => {

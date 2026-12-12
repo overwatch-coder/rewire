@@ -1,7 +1,7 @@
 let mockApple = 'unsupported';
 jest.mock('@/modules/on-device-ai', () => ({
   __esModule: true,
-  default: { appleModelStatus: () => mockApple },
+  default: { systemModelStatus: () => mockApple },
 }));
 let mockModel = 'none';
 jest.mock('../services/guide/model', () => ({ modelState: () => ({ status: mockModel }) }));

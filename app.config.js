@@ -6,6 +6,8 @@ module.exports = ({ config }) => {
 
   const androidBuildProperties = {
     android: {
+      // Gemini Nano, the AI built into some phones, needs Android 8.
+      minSdkVersion: 26,
       extraProguardRules: [
         '-keep class realtimekit.org.webrtc.** { *; }',
         '-dontwarn org.chromium.build.BuildHooksAndroid',
