@@ -38,7 +38,7 @@ async function call(method: string, path: string, options: { as?: string; body?:
 
 const C = '/api/community';
 const person = () => crypto.randomUUID();
-const post = async (as: string, body = 'Feeling good today', daysClean = 3) => call('POST', `${C}/stories`, { as, body: { body, daysClean } });
+const post = async (as: string, body = 'Feeling good today', daysClean = 3, milestone?: boolean) => call('POST', `${C}/stories`, { as, body: { body, daysClean, milestone } });
 const stories = async (as?: string) => (await call('GET', `${C}/stories`, { as })).body.stories as any[];
 const report = async (as: string, type: string, id: string, reason = 'harassment') => {
   const reply = await call('POST', `${C}/reports`, { as, body: { type, id, reason } });
@@ -54,11 +54,20 @@ const store = () => env.COMMUNITY.get(env.COMMUNITY.idFromName('main'));
 const hashOf = async (id: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))), (b) => b.toString(16).padStart(2, '0')).join('');
 
 describe('posting', () => {
+  test('only posts shared as a milestone are in the milestones list', async () => {
+    const author = person();
+    await post(author, 'Reached day 30 today', 30, true);
+    await post(author, 'Long day but still going', 40);
+    const listed = async (filter: string) => (await call('GET', `${C}/stories?filter=${filter}`, {})).body.stories.map((story: any) => story.body);
+    expect(await listed('milestones')).toEqual(['Reached day 30 today']);
+    expect(await listed('all')).toHaveLength(2);
+  });
+
   test('a post can be read by everyone, and only its author is told it is theirs', async () => {
     const author = person();
-    const created = await post(author, 'Two weeks!', 14);
+    const created = await post(author, 'Two weeks!', 14, true);
     expect(created.status).toBe(201);
-    expect(created.body).toMatchObject({ body: 'Two weeks!', streakBadge: 'Day 14', filterCategory: 'milestones', mine: true });
+    expect(created.body).toMatchObject({ body: 'Two weeks!', streakBadge: 'Day 14', filterCategory: 'milestones', milestone: true, mine: true });
     expect((await stories(author))[0].mine).toBe(true);
     expect((await stories(person()))[0].mine).toBe(false);
     expect(await stories()).toHaveLength(1);

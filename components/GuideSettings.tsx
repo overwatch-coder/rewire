@@ -1,9 +1,9 @@
 import React from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, StyleSheet, Switch, Text, View } from 'react-native';
 import { Download, Trash2 } from '@/components/icons';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { GuideButton, GuideDownload, useModel } from '@/components/GuideDownload';
-import { appleModelStatus, currentEngine, unloadModel } from '@/services/guide/engine';
+import { currentEngine, systemModelName, systemModelStatus, unloadModel } from '@/services/guide/engine';
 import { deleteModel, downloadModel, MODEL_SIZE } from '@/services/guide/model';
 import { VaultService, type VaultState } from '@/services/vault';
 import { Dialog } from '@/services/dialog';
@@ -12,7 +12,7 @@ import { Dialog } from '@/services/dialog';
 export function GuideSettings({ vaultState }: { vaultState: VaultState | null }) {
   const { theme } = useResolveTheme();
   const model = useModel();
-  const apple = appleModelStatus();
+  const apple = systemModelStatus();
 
   const askToDownload = () => {
     Dialog.alert(
@@ -42,23 +42,25 @@ export function GuideSettings({ vaultState }: { vaultState: VaultState | null })
   );
 
   const engine = () => {
-    if (apple === 'available') return details('Using Apple Intelligence', 'Built into this iPhone and running on it. Nothing to download.');
-    if (apple === 'preparing') return details('Apple Intelligence is getting ready', 'Your iPhone is still downloading it. Until then, Reflect uses ready-made replies.');
+    const name = systemModelName();
+    const phone = Platform.OS === 'ios' ? 'iPhone' : 'phone';
+    if (apple === 'available') return details(`Using ${name}`, `Built into this ${phone} and running on it. Nothing to download.`);
+    if (apple === 'preparing') return details(`${name} is getting ready`, `Your ${phone} is still downloading it. Until then, Reflect can save what you write but cannot reply.`);
     switch (model.status) {
       case 'ready':
         return details('The AI guide is downloaded', `It is Gemma, made by Google, and it uses ${MODEL_SIZE} of space.`, <GuideButton label="Delete" icon={Trash2} onPress={askToDelete} />);
       case 'none':
         return details(
-          apple === 'off' ? 'Turn on Apple Intelligence, or download the AI guide' : 'Download the AI guide to use Reflect',
+          apple === 'off' ? `Turn on ${name}, or download the AI guide` : 'Download the AI guide to use Reflect',
           apple === 'off'
-            ? `Your iPhone can do this by itself: turn on Apple Intelligence in the Settings app. Or download a free AI guide (${MODEL_SIZE}).`
+            ? `Your iPhone can do this by itself: turn on ${name} in the Settings app. Or download a free AI guide (${MODEL_SIZE}).`
             : `It is free (${MODEL_SIZE}), and answers what you write even with no internet.`,
           <GuideButton label="Download" icon={Download} onPress={askToDownload} />
         );
       case 'unsupported':
         return apple === 'off'
-          ? details('Turn on Apple Intelligence', 'Your iPhone can do this by itself: turn on Apple Intelligence in the Settings app. Until then, Reflect uses ready-made replies.')
-          : details('Using ready-made replies', 'AI needs a phone with more memory than this one.');
+          ? details(`Turn on ${name}`, `Your iPhone can do this by itself: turn on ${name} in the Settings app. Until then, Reflect can save what you write but cannot reply.`)
+          : details('Reflect cannot reply on this phone', 'The AI needs a phone with more memory than this one. What you write is still saved in your journal.');
       default:
         return (
           <>

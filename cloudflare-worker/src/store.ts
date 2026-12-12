@@ -115,6 +115,12 @@ export class CommunityStore extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS guide_reports (id TEXT PRIMARY KEY, reply TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     `);
+    // Added later, so older stores need the column.
+    try {
+      this.ctx.storage.sql.exec('ALTER TABLE posts ADD COLUMN milestone INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // Already there.
+    }
     void ctx.blockConcurrencyWhile(async () => {
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + HOUR);
     });
@@ -181,7 +187,7 @@ export class CommunityStore extends DurableObject<Env> {
   listPosts(viewer: string, filter: string) {
     const rows = this.all(
       `SELECT * FROM posts WHERE ${VISIBLE} AND created_at >= ?2
-         AND (?3 = 'all' OR (?3 = 'milestones' AND days >= 14) OR (?3 = 'week1' AND days < 14))
+         AND (?3 = 'all' OR (?3 = 'milestones' AND milestone = 1) OR (?3 = 'week1' AND days < 14))
        ORDER BY created_at DESC LIMIT 100`,
       viewer, Date.now() - POST_TTL, filter,
     );
@@ -193,7 +199,8 @@ export class CommunityStore extends DurableObject<Env> {
     const handle = guestHandle(String(row.author));
     return {
       id,
-      filterCategory: Number(row.days) >= 14 ? 'milestones' : 'week1',
+      filterCategory: row.milestone ? 'milestones' : 'week1',
+      milestone: row.milestone === 1,
       initials: handle.slice(0, 2).toUpperCase(),
       handle,
       meta: 'Just now',
@@ -225,11 +232,11 @@ export class CommunityStore extends DurableObject<Env> {
     };
   }
 
-  createPost(author: string, body: string, days: number, screening: Screening) {
+  createPost(author: string, body: string, days: number, screening: Screening, milestone = false) {
     const refused = this.claim(author, 'post');
     if (refused) return refused;
     const id = `story-${crypto.randomUUID()}`;
-    this.run('INSERT INTO posts (id, author, days, body, created_at) VALUES (?, ?, ?, ?, ?)', id, author, days, body, Date.now());
+    this.run('INSERT INTO posts (id, author, days, body, created_at, milestone) VALUES (?, ?, ?, ?, ?, ?)', id, author, days, body, Date.now(), milestone ? 1 : 0);
     this.afterScreening('post', id, author, body, screening);
     return ok(this.publicPost(this.first('SELECT * FROM posts WHERE id = ?', id)!, author));
   }

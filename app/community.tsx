@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Heart, Headphones, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldCheck, Users, Zap } from '@/components/icons';
+import { Heart, Headphones, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldCheck, Trophy, Users, Zap } from '@/components/icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { TopNav } from '@/components/TopNav';
@@ -51,6 +51,7 @@ export default function CommunityScreen() {
   const [selectedFilter, setSelectedFilter] = useState<StoryFilter>('all');
   const [checkInText, setCheckInText] = useState('');
   const [postError, setPostError] = useState('');
+  const [milestone, setMilestone] = useState(false);
   const [spaceError, setSpaceError] = useState('');
   const [spacesLoading, setSpacesLoading] = useState(true);
   const [visits, setVisits] = useState(0);
@@ -145,6 +146,20 @@ export default function CommunityScreen() {
     Dialog.alert('Not posted', message);
   };
 
+  const daysClean = vaultState
+    ? Math.max(0, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
+    : 0;
+
+  /** Turns "share my milestone" on or off, starting the note for them. */
+  const toggleMilestone = () => {
+    void VaultService.triggerLightHaptic();
+    const next = !milestone;
+    setMilestone(next);
+    const start = `I reached day ${daysClean}. `;
+    if (next && !checkInText.trim()) setCheckInText(start);
+    if (!next && checkInText === start) setCheckInText('');
+  };
+
   const postCheckIn = async () => {
     if (posting || !vaultState) return;
     const body = checkInText.trim();
@@ -153,11 +168,9 @@ export default function CommunityScreen() {
     setPostError('');
     try {
       void VaultService.triggerMediumHaptic();
-      const daysClean = vaultState
-        ? Math.max(0, Math.floor((Date.now() - vaultState.streakStartTimestamp) / 86400000))
-        : 0;
-      await CommunityApi.postCheckIn(body, daysClean);
+      await CommunityApi.postCheckIn(body, daysClean, milestone);
       setCheckInText('');
+      setMilestone(false);
       await loadStories();
     } catch (error) {
       refused(error, 'Your check-in could not be shared. Please try again.');
@@ -334,7 +347,7 @@ export default function CommunityScreen() {
         <View style={[styles.composer, { backgroundColor: theme.bgSurface, borderColor: theme.borderSubtle }]}>
           <View style={styles.composerLabel}>
             <ShieldCheck size={15} color={Palette.primaryPurple} />
-            <Text style={[styles.composerHint, { color: theme.textSecondary }]}>Share a milestone or how you got through a difficult moment.</Text>
+            <Text style={[styles.composerHint, { color: theme.textSecondary }]}>Check in, or share a milestone when you reach one.</Text>
           </View>
           <View style={styles.composerInputRow}>
             <TextInput
@@ -356,6 +369,20 @@ export default function CommunityScreen() {
               Community rules
             </Text>
           </Text>
+          {daysClean >= 1 && (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: milestone }}
+              accessibilityLabel={`Share day ${daysClean} as a milestone`}
+              onPress={toggleMilestone}
+              style={[styles.milestoneChip, { borderColor: milestone ? Palette.primaryPurple : theme.borderSubtle, backgroundColor: milestone ? `${Palette.primaryPurple}22` : 'transparent' }]}
+            >
+              <Trophy size={14} color={milestone ? Palette.primaryPurple : theme.textMuted} />
+              <Text style={{ color: milestone ? Palette.primaryPurple : theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                {milestone ? `Sharing day ${daysClean} as a milestone` : `Share day ${daysClean} as a milestone`}
+              </Text>
+            </Pressable>
+          )}
           {!!postError && <Text accessibilityRole="alert" style={styles.errorText}>{postError}</Text>}
         </View>
 
@@ -380,7 +407,8 @@ export default function CommunityScreen() {
                 <Text style={[styles.authorMeta, { color: theme.textMuted }]}>{timeAgo(story.createdAt)}</Text>
               </View>
               <View style={styles.storyHeaderRight}>
-                <Text style={[styles.streakText, { color: theme.textSecondary }]}>{story.streakBadge}</Text>
+                {story.milestone && <Trophy size={13} color={Palette.primaryPurple} />}
+                <Text style={[styles.streakText, { color: story.milestone ? Palette.primaryPurple : theme.textSecondary }]}>{story.streakBadge}</Text>
                 <MoreButton
                   label={`More options for post by ${story.handle}`}
                   color={theme.textMuted}
@@ -552,6 +580,7 @@ const styles = StyleSheet.create({
   storyHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   authorName: { fontSize: 14, fontWeight: '700' },
   authorMeta: { marginTop: 2, fontSize: 11.5 },
+  milestoneChip: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
   streakText: { fontSize: 12, fontWeight: '600' },
   storyBody: { fontSize: 14, lineHeight: 21 },
   reactions: { flexDirection: 'row', gap: 18 },

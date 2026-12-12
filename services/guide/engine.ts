@@ -1,10 +1,10 @@
 import { AppState, Platform } from 'react-native';
 import type { LlamaContext, NativeCompletionResult } from 'llama.rn';
-import OnDeviceAI, { type AppleModelStatus } from '@/modules/on-device-ai';
+import OnDeviceAI, { type SystemModelStatus } from '@/modules/on-device-ai';
 import { modelPath, modelState } from './model';
 
-/** A language model on this phone. */
-export type EngineName = 'apple' | 'downloaded';
+/** A language model on this phone: the one built in, or the one downloaded. */
+export type EngineName = 'system' | 'downloaded';
 
 export interface Question {
   system: string;
@@ -16,28 +16,50 @@ export interface Question {
   signal: AbortSignal;
 }
 
-export function appleModelStatus(): AppleModelStatus {
+export function systemModelStatus(): SystemModelStatus {
   try {
-    return OnDeviceAI.appleModelStatus();
+    return OnDeviceAI.systemModelStatus();
   } catch {
     return 'unsupported';
   }
 }
 
-/** Apple's model when the phone has it, otherwise the one that was downloaded, if any. */
+/** What the phone calls its own AI. */
+export const systemModelName = () => (Platform.OS === 'ios' ? 'Apple Intelligence' : 'Gemini Nano');
+
+const statusListeners = new Set<() => void>();
+
+/** Runs when the AI built into the phone becomes ready, or stops being. */
+export function onSystemModelChange(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => { statusListeners.delete(listener); };
+}
+
+/** Looks again at the AI built into the phone, getting Gemini Nano ready on Android if it can be. Cheap to call often. */
+export function prepareSystemModel(): void {
+  OnDeviceAI.prepareSystemModel().then(() => { for (const listener of statusListeners) listener(); }, () => {});
+}
+
+try {
+  OnDeviceAI.addListener('onSystemModel', () => { for (const listener of statusListeners) listener(); });
+} catch {
+  // No native module, as in tests.
+}
+
+/** The model built into the phone (Apple's, or Gemini Nano on Android) when it has one, otherwise the one that was downloaded, if any. */
 export function currentEngine(): EngineName | null {
-  if (appleModelStatus() === 'available') return 'apple';
+  if (systemModelStatus() === 'available') return 'system';
   return modelState().status === 'ready' ? 'downloaded' : null;
 }
 
 /** Whether someone must set up an AI before using Reflect. Phones that cannot run one get ready-made replies. */
 export function needsSetUp(): boolean {
-  return !currentEngine() && appleModelStatus() !== 'preparing' && modelState().status !== 'unsupported';
+  return !currentEngine() && systemModelStatus() !== 'preparing' && modelState().status !== 'unsupported';
 }
 
 export async function ask(engine: EngineName, question: Question): Promise<string> {
   question.signal.throwIfAborted();
-  return engine === 'apple' ? askApple(question) : askDownloaded(question);
+  return engine === 'system' ? askSystem(question) : askDownloaded(question);
 }
 
 /** How likely the answer to a yes-or-no question is yes, from 0 to 1. Only the downloaded model can say. */
@@ -48,7 +70,7 @@ export async function likelihood(question: Pick<Question, 'system' | 'user' | 's
 
 let questions = 0;
 
-async function askApple({ system, user, maxTokens, temperature, onText, signal }: Question): Promise<string> {
+async function askSystem({ system, user, maxTokens, temperature, onText, signal }: Question): Promise<string> {
   const id = String(questions += 1);
   const subscription = onText && OnDeviceAI.addListener('onText', (event) => {
     if (event.id === id) onText(event.text);

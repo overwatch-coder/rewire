@@ -4,6 +4,7 @@ import { Download, Pause, Trash2 } from '@/components/icons';
 import { useKeepAwake } from 'expo-keep-awake';
 import { Palette, useResolveTheme } from '@/constants/Theme';
 import { deleteModel, downloadModel, modelState, pauseDownload, subscribeModel } from '@/services/guide/model';
+import { onSystemModelChange, prepareSystemModel } from '@/services/guide/engine';
 import { VaultService } from '@/services/vault';
 
 /** The AI download, kept up to date. Also looks again after a visit to the phone's settings. */
@@ -11,6 +12,11 @@ export function useModel() {
   const [model, setModel] = useState(modelState);
   const [, lookAgain] = useState(0);
   useEffect(() => subscribeModel(setModel), []);
+  // The AI built into the phone can become ready on its own, so look again when it does.
+  useEffect(() => {
+    prepareSystemModel();
+    return onSystemModelChange(() => lookAgain((count) => count + 1));
+  }, []);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (status) => {
       if (status === 'active') lookAgain((count) => count + 1);

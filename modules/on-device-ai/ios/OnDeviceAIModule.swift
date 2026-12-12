@@ -7,9 +7,14 @@ public final class OnDeviceAIModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("OnDeviceAI")
-    Events("onText")
+    Events("onText", "onSystemModel")
 
-    Function("appleModelStatus") { () -> String in
+    Function("systemModelStatus") { () -> String in
+      guard #available(iOS 26, *) else { return "unsupported" }
+      return AppleModel.status
+    }
+
+    AsyncFunction("prepareSystemModel") { () -> String in
       guard #available(iOS 26, *) else { return "unsupported" }
       return AppleModel.status
     }

@@ -16,3 +16,8 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  // Gemini Nano, the AI built into some Android phones. Needs Android 8 or newer.
+  implementation 'com.google.mlkit:genai-prompt:1.0.0'
+}
